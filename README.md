@@ -5,7 +5,7 @@ Site public de progression de la guilde **Quartz Forever** (Horde, serveur PvE) 
 classement des membres, tableau d'honneur des paliers, classement des morts, fil d'activité, annonces Discord
 et, pour les membres connectés, les métiers et recettes connues de la guilde.
 
-**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.19.2
+**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.20.0
 
 ## Fonctionnement
 
@@ -83,6 +83,14 @@ WoW + addon GuildExport ──► GuildExport.lua (SavedVariables, écrit à la 
   qualité sur Wowhead si la fiche Blizzard manque, cas des objets propres à Forever), affiché « [Nom] » à la couleur de sa qualité,
   boss ou « Trash », receveur, réponse (BiS, Upgrade, Offspec, Désenchant, Autre), note. Fiche
   personnage : bloc « Raids » (nombre, 5 derniers, loots reçus pour les membres connectés).
+  **Loots notés en jeu** (v1.20.0, addon ≥ 1.4.0) : l'addon note chaque objet rare ou mieux reçu en raid
+  (annonce du chat, avec le dernier boss vaincu) dans la table `GuildExportLoots` du fichier. À chaque envoi,
+  le site les range dans le raid de la même soirée (instance du boss, sinon le seul raid du créneau) :
+  loot du boss s'il est reçu dans les 15 min qui suivent la victoire, sinon « Trash » ; receveur complété
+  en « Prénom Nom » (participants du raid, puis personnages) ; doublons écartés (chaque membre voit tous les
+  loots du groupe), comme un loot déjà saisi à la main. Réponse vide, choisie ensuite sur la page du raid
+  par un officier ; marque « addon ». Sans raid correspondant, le loot attend : il entre dans le raid dès
+  qu'il est importé ou créé (compteur sur `/raids` pour les officiers). Un loot supprimé ne revient pas.
 - **Mules et banques** : dans `/admin`, un personnage peut être exclu de la progression (mule,
   banque, autre) : il sort du classement, du tableau d'honneur, des annonces, du récap et de la
   courbe ; ses niveaux restent enregistrés et « Réintégrer » lui rend ses paliers, sans annonce.
@@ -158,7 +166,8 @@ par niveau atteint, avec sa date), `exploits` (paliers de 10, rang par date rée
 `envois` (journal des envois), `morts` (statistiques de morts de l'API, v1.14.0), `metiers` / `recettes_connues` (photo quotidienne de l'API, v1.16.0),
 `recettes` (fiches de recettes en français : objet, qualité, composants, icône ; cache jamais vidé), `reglages`
 (date de la dernière lecture des métiers), `icones_officielles` (icônes de spé et de classe, v1.17.0, gardées), `proprietaires` (perso → pseudo, source), `inactifs` (persos exclus :
-mules, banques), `raids` / `raid_boss` / `raid_participants` / `loots` (v1.19.0), `objets` (fiches d'objets en cache),
+mules, banques), `raids` / `raid_boss` / `raid_participants` / `loots` (v1.19.0), `loots_addon` (loots notés par l'addon,
+rattachés ou en attente, v1.20.0), `objets` (fiches d'objets en cache),
 `boss_connus` (instance d'un boss inconnu du site, retenue quand un officier la choisit), `comptes` (Discord ↔ pseudo, BattleTag lu sur Discord ou saisi ; clé créée sur le site, sinon
 celle de `cles.txt`, qu'elle remplace). Dates ISO à la seconde. `/reinitialiser` vide la
 progression, les envois, les morts, les métiers, les associations et les exclusions de personnages, mais pas les comptes (pseudos, clés,
@@ -279,6 +288,7 @@ pytest -q
 
 | Version | Changements |
 |---|---|
+| 1.20.0 | Raids : loots notés en jeu par l'addon 1.4.0 (`GuildExportLoots`) rangés automatiquement dans le raid de la soirée (boss ou trash, receveur en « Prénom Nom », sans doublon), en attente tant qu'aucun raid ne correspond ; réponse d'un loot modifiable sur la page du raid |
 | 1.19.2 | Raids : Barrow Deeps et Hyjal Summit (raids propres à Forever, 21 boss) reconnus à l'import Warcraft Logs et proposés à la saisie ; boss inconnu rangé sous la zone du rapport plutôt qu'en « Instance inconnue » |
 | 1.19.1 | Loots : objet affiché « [Nom] » à la couleur de sa qualité ; nom et qualité lus sur Wowhead quand la fiche Blizzard de l'objet manque (objets propres à Forever : icône présente, fiche en 404) ; objets restés sans nom relus à l'affichage du raid |
 | 1.19.0 | Raids : pages `/raids` et `/raids/<id>` (boss tués, wipes, participants par classe, loots par boss réservés aux membres connectés), import d'un rapport Warcraft Logs par son lien (un raid par instance, annonce Discord), création et saisie à la main (boss, participants, loots par lien Wowhead), bloc « Raids » sur la fiche ; options `wcl_client_id`, `wcl_client_secret`, `discord_role_raid` |
