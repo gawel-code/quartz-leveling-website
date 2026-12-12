@@ -379,8 +379,12 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `external_hostname` = `ha.gawel.be`). Modifiable via `ha_manage_app(options=…)` en renvoyant
   **toute** la liste `additional_hosts`, puis redémarrage (le connecteur coupe ~1 min, normal).
 
-## État au 12 décembre 2026 (v1.18.0 déployée, v1.19.0 en attente de merge)
-- ⏳ v1.19.0 (branche `claude/quirky-archimedes-92zt14`) : raids (voir *Serveur*). Décidé avec Gaël le 12/12 (questions /
+## État au 12 décembre 2026 (v1.19.0 déployée)
+- ✅ v1.19.0 (mergée le 12/12, PR #50) : raids (voir *Serveur*). **Déployée et vérifiée le 12/12 vers 21 h 40**
+  (`check_updates` + `update`) : pied « v1.19.0 », `/raids` en 200 (« Aucun raid enregistré »), lien « Raids » dans
+  l'en-tête, accueil et fiche de Gawel Zugzug OK, démarrage sans erreur (tables créées par `init_db()`).
+  **Options `wcl_client_id` / `wcl_client_secret` / `discord_role_raid` encore vides** (import WCL désactivé, édition
+  réservée aux admins) : à renseigner par Gaël dans l'app HA. Décidé avec Gaël le 12/12 (questions /
   réponses) : liste publique, loots réservés aux connectés, édition admins + rôle `discord_role_raid`, import WCL par lien
   dès la v1, saisie manuelle des loots, annonce Discord à l'import, raids hors remise à zéro. **RCLootCouncil reporté**
   (pas d'export sous la main). Import rejoué contre la vraie API WCL sur un rapport Forever public (`dQmnBzMhCqTFX3vg`,
