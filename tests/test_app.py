@@ -1579,8 +1579,19 @@ def raids_client(discord_client, monkeypatch):
     g = c.application.view_functions["index"].__globals__
     for cle, val in {"WCL_ID": "wid", "WCL_SECRET": "wsecret", "DISCORD_ROLE_RAID": ROLE_RAID}.items():
         monkeypatch.setitem(g, cle, val)
-    etat = {"rapports": {CODE: RAPPORT}, "requetes": 0, "objets": {19019: ("Lame-tonnerre", "LEGENDARY", 135349)}}
-    post_discord = g["requests"].post
+    etat = {"rapports": {CODE: RAPPORT}, "requetes": 0, "objets": {19019: ("Lame-tonnerre", "LEGENDARY", 135349)},
+            "wowhead": {}}
+    post_discord, get_discord = g["requests"].post, g["requests"].get
+
+    def get(url, **kw):  # infobulles Wowhead (repli quand la fiche Blizzard manque)
+        if url.startswith("https://nether.wowhead.com/forever/fr/tooltip/item/"):
+            id_ = int(url.rsplit("/", 1)[1])
+            if id_ in etat["wowhead"]:
+                nom, q = etat["wowhead"][id_]
+                return Reponse({"name": nom, "quality": q})
+            return Reponse({"error": "ID is out of range"}, 404)
+        return get_discord(url, **kw)
+    monkeypatch.setattr(g["requests"], "get", get)
 
     def post(url, **kw):
         if url == "https://www.warcraftlogs.com/oauth/token":
@@ -1681,8 +1692,8 @@ def test_loots_saisis_et_reserves_aux_membres(raids_client):
                                  "note": ["Enfin !", "", "", "", ""]})
     assert r.status_code == 200 and "2 loots enregistrés" in r.text
     page = c.get("/raids/1").text
-    assert "Lame-tonnerre" in page and "#ff8000" in page and "wowhead.com/forever/fr/item=19019" in page
-    assert "Objet n° 18814" in page  # objet inconnu de l'API : numéro affiché
+    assert "[Lame-tonnerre]" in page and "#ff8000" in page and "wowhead.com/forever/fr/item=19019" in page
+    assert "[Objet n° 18814]" in page  # objet inconnu de l'API et de Wowhead : numéro affiché
     assert "Enfin !" in page and "BiS" in page
     # Ligne incomplète : rien n'est enregistré
     r = c.post("/raids/1", data={"action": "ajouter_loots", "objet": ["19019"], "boss": ["Lucifron"], "receveur": [""],
@@ -1735,3 +1746,20 @@ def test_import_sans_options_wcl(discord_client):
 def test_lien_raids_dans_l_en_tete(client):
     assert 'href="raids"' in client.get("/").text
     assert client.get("/raids").status_code == 200 and "Aucun raid enregistré" in client.get("/raids").text
+
+
+def test_nom_d_objet_lu_sur_wowhead_si_la_fiche_blizzard_manque(raids_client):
+    """Vu le 12/12 : objet 278992 (Forever) sans fiche Blizzard (404) mais avec icône ; Wowhead donne le nom,
+    entre crochets tant qu'il n'est pas traduit, et la qualité (4 = épique)."""
+    c, connecter, etat = raids_client
+    connecter(ADMIN_ID)
+    c.post("/raids", data={"action": "importer", "lien": CODE})
+    etat["wowhead"][278992] = ("[Barrow Bastion]", 4)
+    c.post("/raids/1", data={"action": "ajouter_loots", "objet": ["278992", "18814"], "boss": ["Trash", "Trash"],
+                             "receveur": ["Gawel Zugzug", "Wagyu Steak"], "reponse": ["autre", "autre"], "note": ["", ""]})
+    page = c.get("/raids/1").text
+    assert "[Barrow Bastion]" in page and "[[" not in page and "color:#a335ee" in page
+    assert "[Objet n° 18814]" in page
+    # Objet resté sans nom : relu à l'affichage du raid dès que Wowhead le connaît
+    etat["wowhead"][18814] = ("Bottes de puissance arcanique", 4)
+    assert "[Bottes de puissance arcanique]" in c.get("/raids/1").text

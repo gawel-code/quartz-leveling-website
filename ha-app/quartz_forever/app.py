@@ -1467,8 +1467,38 @@ def liste_raids(con):
     return [resume_raid(con, r[0]) for r in con.execute("SELECT id FROM raids ORDER BY date DESC, id DESC")]
 
 
+QUALITES_WOWHEAD = ["POOR", "COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY"]
+
+
+def wowhead_objet(id_):
+    """(nom, qualité) d'un objet par l'API d'infobulles de Wowhead (Forever, français) : repli pour les objets
+    propres à Forever dont la fiche Blizzard est en 404 alors que l'icône existe (vu le 12/12 : 278992). Un nom
+    pas encore traduit arrive entre crochets (« [Barrow Bastion] ») : crochets retirés, le site les remet."""
+    try:
+        r = requests.get(f"https://nether.wowhead.com/forever/fr/tooltip/item/{id_}", params={"locale": 2}, timeout=10)
+        d = r.json() if r.status_code == 200 else {}
+    except (requests.RequestException, ValueError) as e:
+        print("Wowhead, objet", id_, e, flush=True)
+        return None, None
+    nom = (d.get("name") or "").strip()
+    if nom.startswith("[") and nom.endswith("]"):
+        nom = nom[1:-1].strip()
+    q = d.get("quality")
+    return nom or None, QUALITES_WOWHEAD[q] if isinstance(q, int) and 0 <= q < len(QUALITES_WOWHEAD) else None
+
+
+def completer_objets(ids):
+    """Relit les objets du cache restés sans nom (API indisponible au moment de la saisie)."""
+    with db() as con:
+        manquants = [r[0] for r in con.execute(
+            f"SELECT id FROM objets WHERE nom IS NULL AND id IN ({','.join('?' * len(ids))})", list(ids))] if ids else []
+    for i in manquants:
+        lire_objet(i)
+
+
 def lire_objet(id_):
-    """Fiche d'un objet (nom français, qualité, icône) : cache, sinon API Blizzard (espace statique)."""
+    """Fiche d'un objet (nom français, qualité, icône) : cache, sinon API Blizzard (espace statique), et
+    Wowhead pour le nom et la qualité si la fiche Blizzard manque."""
     with db() as con:
         r = con.execute("SELECT * FROM objets WHERE id=?", (id_,)).fetchone()
     if r and r["nom"]:
@@ -1484,6 +1514,9 @@ def lire_objet(id_):
                 telecharger_icones({icone: icone_url})
         except (requests.RequestException, ValueError) as e:
             print("Objet", id_, e, flush=True)
+    if not nom:
+        nom, qualite_wh = wowhead_objet(id_)
+        qualite = qualite or qualite_wh
     with db() as con:
         con.execute("INSERT OR REPLACE INTO objets VALUES(?,?,?,?,?)", (id_, nom, qualite, icone, icone_url))
     return {"id": id_, "nom": nom, "qualite": qualite, "icone": icone, "icone_url": icone_url}
@@ -1497,7 +1530,7 @@ def id_objet(texte):
 
 def objet_affiche(o, icones):
     qualite = o["qualite"] or "COMMON"
-    return {"id": o["id"], "titre": o["nom"] or f"Objet n° {o['id']}", "couleur": QUALITES.get(qualite, "#ffffff"),
+    return {"id": o["id"], "titre": f"[{o['nom'] or 'Objet n° ' + str(o['id'])}]", "couleur": QUALITES.get(qualite, "#ffffff"),
             "icone": o["icone"] if o["icone"] in icones else None, "quantite": 1,
             "wowhead": f"https://www.wowhead.com/forever/fr/item={o['id']}"}
 
@@ -3030,6 +3063,9 @@ def modifier_raid(con, rid, action, form, auteur):
 @app.route("/raids/<int:rid>", methods=["GET", "POST"])
 def route_raid(rid):
     message, classe = None, "ok"
+    with db() as con:
+        ids = [r[0] for r in con.execute("SELECT DISTINCT objet FROM loots WHERE raid=?", (rid,))]
+    completer_objets(ids)
     with db() as con:
         if not con.execute("SELECT 1 FROM raids WHERE id=?", (rid,)).fetchone():
             abort(404)
