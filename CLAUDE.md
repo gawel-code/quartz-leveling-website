@@ -384,11 +384,13 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `external_hostname` = `ha.gawel.be`). Modifiable via `ha_manage_app(options=…)` en renvoyant
   **toute** la liste `additional_hosts`, puis redémarrage (le connecteur coupe ~1 min, normal).
 
-## État au 12 décembre 2026 (v1.19.0 déployée, v1.19.1 en attente de merge)
-- ⏳ v1.19.1 : nom des loots. Vu par Gaël le 12/12 (1ᵉʳ loot saisi en prod) : « Objet n° 278992 » avec la bonne icône :
+## État au 12 décembre 2026 (v1.19.1 déployée)
+- ✅ v1.19.1 (mergée le 12/12, PR #52) : nom des loots. Vu par Gaël le 12/12 (1ᵉʳ loot saisi en prod) : « Objet n° 278992 » avec la bonne icône :
   `/data/wow/item/278992` en 404 (espaces Forever avec ou sans version, classic1x, retail) alors que
   `/data/wow/media/item/278992` répond ; 19019 a bien sa fiche. Repli `wowhead_objet()` (voir *Serveur*, Raids) ;
-  affichage « [Nom] » en couleur de qualité demandé par Gaël.
+  affichage « [Nom] » en couleur de qualité demandé par Gaël. **Déployée le 12/12 vers 23 h 50** (`check_updates` +
+  `update`) : pied « v1.19.1 », `/raids` et `/raids/1` (« The Barrow Deeps du 11/12/2026 ») en 200, journal : relecture
+  de 278992 (Blizzard 404 → repli Wowhead) à l'affichage du raid ; rendu du loot à confirmer par Gaël (session nécessaire).
 - ✅ v1.19.0 (mergée le 12/12, PR #50) : raids (voir *Serveur*). **Déployée et vérifiée le 12/12 vers 21 h 40**
   (`check_updates` + `update`) : pied « v1.19.0 », `/raids` en 200 (« Aucun raid enregistré »), lien « Raids » dans
   l'en-tête, accueil et fiche de Gawel Zugzug OK, démarrage sans erreur (tables créées par `init_db()`).
