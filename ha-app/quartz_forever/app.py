@@ -38,6 +38,15 @@ BNET_ESPACE = os.getenv("BNET_ESPACE") or "classic1x"  # Classic Era ; « foreve
 BNET_VERSION_STATIC = os.getenv("BNET_VERSION_STATIC", "")
 BNET_ROYAUME = os.getenv("BNET_ROYAUME", "")
 BNET_GUILDE = os.getenv("BNET_GUILDE", "")
+# Raids (v1.19.0) : rapports Warcraft Logs lus par l'API v2 (client_credentials : rapports publics ou non
+# listés). L'endpoint de forever.warcraftlogs.com ne répond pas encore en GraphQL : les rapports Forever se
+# lisent par leur code sur celui de Classic. Rôle Discord qui peut créer et modifier les raids (en plus des admins).
+WCL_ID = os.getenv("WCL_CLIENT_ID", "")
+WCL_SECRET = os.getenv("WCL_CLIENT_SECRET", "")
+WCL_API = os.getenv("WCL_API") or "https://classic.warcraftlogs.com/api/v2/client"
+WCL_JETON = "https://www.warcraftlogs.com/oauth/token"
+WCL_SITE = "https://forever.warcraftlogs.com"
+DISCORD_ROLE_RAID = os.getenv("DISCORD_ROLE_RAID", "")
 PSEUDO_VALIDE = re.compile(r"^[^\s:|#]{2,24}$")
 BATTLETAG_VALIDE = re.compile(r"^[^\W\d_]\w{1,11}#\d{4,6}$")  # Nom#1234 : 2 à 12 caractères, pas d'espace
 PALIERS = [10, 20, 30, 40, 50, 60]
@@ -176,6 +185,22 @@ def init_db():
         CREATE TABLE IF NOT EXISTS icones_officielles(cle TEXT PRIMARY KEY, icone INTEGER);
         """)  # v1.16.0 : métiers et recettes connues (API, une fois par jour), fiches de recettes en cache ;
         # v1.17.0 : icônes officielles, clés « classe:guerrier », « spe:guerrier:protection », « spe-id:257 » (spé lue)
+        con.executescript("""
+        CREATE TABLE IF NOT EXISTS raids(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, instance TEXT, rapport TEXT, fin TEXT, note TEXT,
+            cree_par TEXT, cree_le TEXT, UNIQUE(rapport, instance));
+        CREATE TABLE IF NOT EXISTS raid_boss(
+            raid INTEGER, nom TEXT, encounter INTEGER, tue INTEGER, wipes INTEGER, heure TEXT, duree INTEGER,
+            combat INTEGER, PRIMARY KEY(raid, nom));
+        CREATE TABLE IF NOT EXISTS raid_participants(
+            raid INTEGER, nom TEXT, classe TEXT, boss INTEGER, source TEXT, PRIMARY KEY(raid, nom));
+        CREATE TABLE IF NOT EXISTS loots(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, raid INTEGER, objet INTEGER, boss TEXT, receveur TEXT,
+            reponse TEXT, note TEXT, saisi_par TEXT, date TEXT);
+        CREATE TABLE IF NOT EXISTS objets(
+            id INTEGER PRIMARY KEY, nom TEXT, qualite TEXT, icone INTEGER, icone_url TEXT);
+        CREATE TABLE IF NOT EXISTS boss_connus(encounter INTEGER PRIMARY KEY, instance TEXT, nom TEXT);
+        """)  # v1.19.0 : raids (Warcraft Logs + saisie), loots, fiches d'objets en cache, boss appris
         colonnes = {c[1] for c in con.execute("PRAGMA table_info(personnages)")}
         if "rang" not in colonnes:
             con.execute("ALTER TABLE personnages ADD COLUMN rang INTEGER")  # v1.10.0 : n° lu dans le roster
@@ -1250,6 +1275,308 @@ def recap():
     return True
 
 
+# ---------- Raids (v1.19.0) ----------
+# Instances de raid et boss connus : encounterID Blizzard (ceux de Warcraft Logs pour Classic, vérifiés le
+# 12/12/2026) → (instance, nom affiché). WCL préfixe parfois l'id (150663, 201084, 251118 : Season of
+# Discovery, Fresh…) : on se ramène à l'id de base (id % 10000). Un boss inconnu (contenu propre à Forever)
+# est rangé dans « Instance inconnue » ; l'instance choisie ensuite par un officier est retenue (boss_connus).
+INSTANCES = ["Cœur du Magma", "Repaire d'Onyxia", "Repaire de l'Aile noire", "Zul'Gurub",
+             "Ruines d'Ahn'Qiraj", "Temple d'Ahn'Qiraj", "Naxxramas"]
+INSTANCE_INCONNUE = "Instance inconnue"
+_BOSS = {
+    "Cœur du Magma": {663: "Lucifron", 664: "Magmadar", 665: "Gehennas", 666: "Garr", 667: "Shazzrah",
+                      668: "Baron Geddon", 669: "Messager de Sulfuron", 670: "Golemagg l'Incinérateur",
+                      671: "Chambellan Executus", 672: "Ragnaros"},
+    "Repaire d'Onyxia": {1084: "Onyxia"},
+    "Repaire de l'Aile noire": {610: "Razorgore l'Indompté", 611: "Vaelastrasz le Corrompu",
+                                612: "Seigneur des couvées Lashlayer", 613: "Gueule-de-feu", 614: "Rochébène",
+                                615: "Flamegor", 616: "Chromaggus", 617: "Nefarian", 631: "Rochébène et Flamegor"},
+    "Zul'Gurub": {784: "Grand prêtre Venoxis", 785: "Grande prêtresse Jeklik", 786: "Grande prêtresse Mar'li",
+                  787: "Seigneur sanglant Mandokir", 788: "Bord de la folie", 789: "Grand prêtre Thekal",
+                  790: "Gahz'ranka", 791: "Grande prêtresse Arlokk", 792: "Jin'do le Maléficieur", 793: "Hakkar",
+                  794: "Hakkar (difficile)"},
+    "Ruines d'Ahn'Qiraj": {718: "Kurinnaxx", 719: "Général Rajaxx", 720: "Moam", 721: "Buru Grandgosier",
+                           722: "Ayamiss le Chasseur", 723: "Ossirian l'Intouché"},
+    "Temple d'Ahn'Qiraj": {709: "Le Prophète Skeram", 710: "Famille royale silithide", 711: "Garde de bataille Sartura",
+                           712: "Fankriss l'Inflexible", 713: "Viscidus", 714: "Princesse Huhuran",
+                           715: "Empereurs jumeaux", 716: "Ouro", 717: "C'Thun"},
+    "Naxxramas": {1107: "Anub'Rekhan", 1108: "Gluth", 1109: "Gothik le Moissonneur", 1110: "Grande veuve Faerlina",
+                  1111: "Grobbulus", 1112: "Heigan l'Impur", 1113: "Instructeur Razuvious", 1114: "Kel'Thuzad",
+                  1115: "Horreb", 1116: "Maexxna", 1117: "Noth le Porte-peste", 1118: "Le Recousu",
+                  1119: "Saphiron", 1120: "Thaddius", 1121: "Les Quatre Cavaliers"},
+}
+BOSS = {eid: (instance, nom) for instance, boss in _BOSS.items() for eid, nom in boss.items()}
+TAILLE_RAID = 10  # combats à moins de 10 joueurs (donjons) ignorés
+CLASSES_WCL = {"Warrior": "Guerrier", "Mage": "Mage", "Priest": "Prêtre", "Rogue": "Voleur", "Druid": "Druide",
+               "Hunter": "Chasseur", "Warlock": "Démoniste", "Paladin": "Paladin", "Shaman": "Chaman"}
+REPONSES = {"bis": "BiS", "upgrade": "Upgrade", "offspec": "Offspec", "desenchant": "Désenchant", "autre": "Autre"}
+TRASH = "Trash"
+CODE_RAPPORT = re.compile(r"(?:reports/)?([A-Za-z0-9]{16})(?:[/?#]|$)")
+LIEN_OBJET = re.compile(r"item[=/](\d+)|^\s*(\d{1,7})\s*$")
+_wcl = {"jeton": None, "expire": 0}
+
+
+def wcl_actif():
+    return bool(WCL_ID and WCL_SECRET)
+
+
+def boss_de(eid, connus):
+    """(instance, nom) d'un encounterID : table du site, puis boss appris ; (None, None) si inconnu."""
+    for e in (eid, eid % 10000 if eid and eid >= 100000 else None):
+        if e in BOSS:
+            return BOSS[e]
+        if e in connus:
+            return connus[e]
+    return None, None
+
+
+def code_rapport(lien):
+    """Code d'un rapport WCL (16 caractères) dans un lien ou tel quel ; None sinon."""
+    m = CODE_RAPPORT.search((lien or "").strip())
+    return m.group(1) if m else None
+
+
+def wcl_requete(requete, variables):
+    """POST GraphQL sur l'API WCL (jeton client_credentials gardé jusqu'à expiration) ; None si échec."""
+    try:
+        if not _wcl["jeton"] or _wcl["expire"] < datetime.datetime.now().timestamp():
+            r = requests.post(WCL_JETON, data={"grant_type": "client_credentials"}, auth=(WCL_ID, WCL_SECRET), timeout=15)
+            if r.status_code != 200:
+                print("Warcraft Logs : jeton refusé", r.status_code, flush=True)
+                return None
+            d = r.json()
+            _wcl["jeton"] = d["access_token"]
+            _wcl["expire"] = datetime.datetime.now().timestamp() + d.get("expires_in", 3600) - 60
+        r = requests.post(WCL_API, json={"query": requete, "variables": variables},
+                          headers={"Authorization": f"Bearer {_wcl['jeton']}"}, timeout=30)
+        d = r.json() if r.status_code == 200 else {}
+    except (requests.RequestException, ValueError, KeyError) as e:
+        print("Warcraft Logs : erreur", e, flush=True)
+        return None
+    if d.get("errors") or not d.get("data"):
+        print("Warcraft Logs :", r.status_code, d.get("errors"), flush=True)
+        return None
+    return d["data"]
+
+
+REQUETE_RAPPORT = """query($code: String!) { reportData { report(code: $code) {
+  title startTime endTime
+  masterData { actors(type: "Player") { id name subType } }
+  fights(killType: Encounters) { id encounterID name kill size startTime endTime friendlyPlayers } } } }"""
+
+
+def lire_rapport(code):
+    d = wcl_requete(REQUETE_RAPPORT, {"code": code})
+    return ((d or {}).get("reportData") or {}).get("report")
+
+
+def analyser_rapport(rapport, connus):
+    """Rapport WCL → raids, un par instance : {instance, date, fin, boss: [...], participants: {nom: {classe,
+    boss}}}. Seuls les combats de boss à TAILLE_RAID joueurs ou plus comptent ; un boss = victoire (heure,
+    durée, n° du combat) ou dernier essai, et le nombre de wipes."""
+    debut_ms = rapport.get("startTime") or 0
+    acteurs = {a["id"]: a for a in (rapport.get("masterData") or {}).get("actors") or []}
+    instants = lambda ms: depuis_epoch((debut_ms + (ms or 0)) / 1000)
+    groupes = {}
+    for f in rapport.get("fights") or []:
+        joueurs_ = f.get("friendlyPlayers") or []
+        if not f.get("encounterID") or (f.get("size") or len(joueurs_)) < TAILLE_RAID:
+            continue
+        instance, nom = boss_de(f["encounterID"], connus)
+        g = groupes.setdefault(instance or INSTANCE_INCONNUE, {"boss": {}, "participants": {}, "debut": None, "fin": None})
+        nom = nom or f.get("name") or f"Boss {f['encounterID']}"
+        b = g["boss"].setdefault(nom, {"nom": nom, "encounter": f["encounterID"], "tue": False, "wipes": 0,
+                                        "heure": None, "duree": None, "combat": None})
+        if f.get("kill"):
+            b.update(tue=True, heure=instants(f["startTime"]), duree=round(((f.get("endTime") or 0) - (f.get("startTime") or 0)) / 1000),
+                     combat=f["id"])
+        else:
+            b["wipes"] += 1
+            if not b["tue"]:
+                b.update(heure=instants(f["startTime"]), combat=f["id"])
+        g["debut"] = min(filter(None, [g["debut"], instants(f["startTime"])]))
+        g["fin"] = max(filter(None, [g["fin"], instants(f.get("endTime"))]))
+        for i in joueurs_:
+            a = acteurs.get(i)
+            if not a or not a.get("name"):
+                continue
+            p = g["participants"].setdefault(a["name"], {"classe": CLASSES_WCL.get(a.get("subType"), ""), "boss": set()})
+            p["boss"].add(nom)
+    return [{"instance": inst, "date": g["debut"], "fin": g["fin"],
+             "boss": sorted(g["boss"].values(), key=lambda b: b["heure"] or ""),
+             "participants": {n: {"classe": p["classe"], "boss": len(p["boss"])} for n, p in g["participants"].items()}}
+            for inst, g in sorted(groupes.items(), key=lambda x: x[1]["debut"] or "")]
+
+
+def boss_appris(con):
+    return {r["encounter"]: (r["instance"], r["nom"]) for r in con.execute("SELECT * FROM boss_connus")}
+
+
+def importer_rapport(code, auteur):
+    """Importe un rapport WCL : un raid par instance (déjà importé : ignoré). Renvoie (ids créés, message
+    d'erreur ou None). Annonce Discord pour chaque raid créé."""
+    rapport = lire_rapport(code)
+    if not rapport:
+        return [], "Rapport introuvable ou privé (Warcraft Logs ne répond pas, ou le lien est faux)."
+    with db() as con:
+        raids = analyser_rapport(rapport, boss_appris(con))
+        if not raids:
+            return [], "Aucun combat de raid (10 joueurs ou plus) dans ce rapport."
+        crees = []
+        for r in raids:
+            if con.execute("SELECT 1 FROM raids WHERE rapport=? AND instance=?", (code, r["instance"])).fetchone():
+                continue
+            cur = con.execute("INSERT INTO raids(date, instance, rapport, fin, note, cree_par, cree_le) VALUES(?,?,?,?,?,?,?)",
+                              (r["date"], r["instance"], code, r["fin"], "", auteur, maintenant()))
+            rid = cur.lastrowid
+            con.executemany("INSERT INTO raid_boss VALUES(?,?,?,?,?,?,?,?)",
+                            [(rid, b["nom"], b["encounter"], int(b["tue"]), b["wipes"], b["heure"], b["duree"], b["combat"])
+                             for b in r["boss"]])
+            con.executemany("INSERT INTO raid_participants VALUES(?,?,?,?,?)",
+                            [(rid, n, p["classe"], p["boss"], "wcl") for n, p in r["participants"].items()])
+            crees.append(rid)
+    for rid in crees:
+        annoncer_raid(rid)
+    return crees, None if crees else "Ce rapport a déjà été importé."
+
+
+def date_courte(iso):
+    return datetime.datetime.fromisoformat(iso).strftime("%d/%m/%Y") if iso else "?"
+
+
+def resume_raid(con, rid):
+    """Raid avec ses compteurs : boss tués / total, participants."""
+    r = con.execute("SELECT * FROM raids WHERE id=?", (rid,)).fetchone()
+    if r is None:
+        return None
+    b = con.execute("SELECT COUNT(*) n, COALESCE(SUM(tue), 0) t FROM raid_boss WHERE raid=?", (rid,)).fetchone()
+    n = con.execute("SELECT COUNT(*) FROM raid_participants WHERE raid=?", (rid,)).fetchone()[0]
+    return {**dict(r), "boss_total": b["n"], "boss_tues": b["t"], "participants": n,
+            "lien_wcl": f"{WCL_SITE}/reports/{r['rapport']}" if r["rapport"] else None}
+
+
+def annoncer_raid(rid):
+    with db() as con:
+        r = resume_raid(con, rid)
+    if r:
+        discord(f"⚔️ **{r['instance']}** du {date_courte(r['date'])} : {r['boss_tues']}/{r['boss_total']} boss tués, "
+                f"{r['participants']} participants — {URL_SITE}/raids/{rid}")
+
+
+def liste_raids(con):
+    return [resume_raid(con, r[0]) for r in con.execute("SELECT id FROM raids ORDER BY date DESC, id DESC")]
+
+
+def lire_objet(id_):
+    """Fiche d'un objet (nom français, qualité, icône) : cache, sinon API Blizzard (espace statique)."""
+    with db() as con:
+        r = con.execute("SELECT * FROM objets WHERE id=?", (id_,)).fetchone()
+    if r and r["nom"]:
+        return dict(r)
+    nom = qualite = icone = icone_url = None
+    if BNET_ID and BNET_SECRET:
+        versions = list(dict.fromkeys([BNET_VERSION_STATIC, ""]))
+        try:
+            item = bnet_static(f"/data/wow/item/{id_}", versions) or {}
+            nom, qualite = item.get("name"), (item.get("quality") or {}).get("type")
+            icone, icone_url = icone_media(bnet_static(f"/data/wow/media/item/{id_}", versions))
+            if icone and icone_url:
+                telecharger_icones({icone: icone_url})
+        except (requests.RequestException, ValueError) as e:
+            print("Objet", id_, e, flush=True)
+    with db() as con:
+        con.execute("INSERT OR REPLACE INTO objets VALUES(?,?,?,?,?)", (id_, nom, qualite, icone, icone_url))
+    return {"id": id_, "nom": nom, "qualite": qualite, "icone": icone, "icone_url": icone_url}
+
+
+def id_objet(texte):
+    """Id d'un objet dans un lien Wowhead (…/item=19019/…) ou tel quel ; None sinon."""
+    m = LIEN_OBJET.search(texte or "")
+    return int(m.group(1) or m.group(2)) if m else None
+
+
+def objet_affiche(o, icones):
+    qualite = o["qualite"] or "COMMON"
+    return {"id": o["id"], "titre": o["nom"] or f"Objet n° {o['id']}", "couleur": QUALITES.get(qualite, "#ffffff"),
+            "icone": o["icone"] if o["icone"] in icones else None, "quantite": 1,
+            "wowhead": f"https://www.wowhead.com/forever/fr/item={o['id']}"}
+
+
+def loots_raid(con, rid, icones=None):
+    icones = icones_presentes() if icones is None else icones
+    res = []
+    for l in con.execute("""SELECT l.*, o.nom, o.qualite, o.icone FROM loots l LEFT JOIN objets o ON o.id = l.objet
+                            WHERE l.raid=? ORDER BY l.id""", (rid,)):
+        res.append({"id": l["id"], "boss": l["boss"], "receveur": l["receveur"], "reponse": REPONSES.get(l["reponse"], ""),
+                    "note": l["note"], "objet": objet_affiche({"id": l["objet"], "nom": l["nom"], "qualite": l["qualite"],
+                                                               "icone": l["icone"]}, icones)})
+    return res
+
+
+def detail_raid(con, rid, avec_loots):
+    """Page d'un raid : boss, participants par classe (@joueur, lien vers la fiche), loots par boss."""
+    r = resume_raid(con, rid)
+    if r is None:
+        return None
+    boss = [dict(b) for b in con.execute("SELECT * FROM raid_boss WHERE raid=? ORDER BY COALESCE(heure, '9999'), nom", (rid,))]
+    for b in boss:
+        b["duree_txt"] = f"{b['duree'] // 60} min {b['duree'] % 60:02d} s" if b["duree"] else None
+        b["lien"] = f"{r['lien_wcl']}#fight={b['combat']}" if r["lien_wcl"] and b["combat"] else None
+    persos = {p["nom"]: p for p in con.execute("SELECT nom, classe, niveau FROM personnages")}
+    exclus = inactifs(con)
+    lignes = con.execute("SELECT * FROM raid_participants WHERE raid=? ORDER BY nom", (rid,)).fetchall()
+    joueurs_ = proprietaires(con, [p["nom"] for p in lignes])
+    classes = {}
+    for p in lignes:
+        info = persos.get(p["nom"])
+        classe = (info["classe"] if info else None) or p["classe"] or ""
+        classes.setdefault(NOMS_CLASSES.get(cle_classe(classe), classe) or "Classe inconnue", []).append({
+            "nom": p["nom"], "classe": classe, "boss": p["boss"], "source": p["source"],
+            "fiche": bool(info) and p["nom"] not in exclus, "joueur": joueurs_.get(p["nom"])})
+    loots = loots_raid(con, rid) if avec_loots else []
+    par_boss = {}
+    for l in loots:
+        par_boss.setdefault(l["boss"] or TRASH, []).append(l)
+    ordre = [b["nom"] for b in boss] + [TRASH]
+    return {"raid": r, "boss": boss, "classes": sorted(classes.items(), key=lambda c: (c[0] == "Classe inconnue", c[0])),
+            "loots": sorted(par_boss.items(), key=lambda x: ordre.index(x[0]) if x[0] in ordre else len(ordre)),
+            "nb_loots": len(loots), "noms_boss": [b["nom"] for b in boss],
+            "inconnus": [b for b in boss if b["encounter"] and boss_de(b["encounter"], {})[0] is None]}
+
+
+def raids_perso(con, nom, avec_loots):
+    """Bloc « Raids » de la fiche : nombre de raids, les 5 derniers, loots reçus (membres connectés)."""
+    ids = [r[0] for r in con.execute("""SELECT r.id FROM raids r JOIN raid_participants p ON p.raid = r.id
+                                        WHERE p.nom=? ORDER BY r.date DESC, r.id DESC""", (nom,))]
+    loots = []
+    if avec_loots:
+        icones = icones_presentes()
+        for l in con.execute("""SELECT l.*, o.nom, o.qualite, o.icone, r.instance, r.date AS date_raid FROM loots l
+                                JOIN raids r ON r.id = l.raid LEFT JOIN objets o ON o.id = l.objet
+                                WHERE l.receveur=? ORDER BY r.date DESC, l.id DESC""", (nom,)):
+            loots.append({"raid": l["raid"], "instance": l["instance"], "date": l["date_raid"], "boss": l["boss"],
+                          "reponse": REPONSES.get(l["reponse"], ""), "objet": objet_affiche(
+                              {"id": l["objet"], "nom": l["nom"], "qualite": l["qualite"], "icone": l["icone"]}, icones)})
+    return {"nombre": len(ids), "derniers": [resume_raid(con, i) for i in ids[:5]], "loots": loots}
+
+
+def peut_editer_raids():
+    d = session.get("discord")
+    return bool(DISCORD_SECRET and d) and (d["id"] in ADMINS or bool(d.get("raid")))
+
+
+def date_saisie(texte):
+    """Date du formulaire (AAAA-MM-JJ ou AAAA-MM-JJTHH:MM) → ISO à la seconde ; None si invalide."""
+    try:
+        return datetime.datetime.fromisoformat((texte or "").strip()).isoformat(timespec="seconds")
+    except ValueError:
+        return None
+
+
+def nom_libre(texte, longueur=40):
+    return re.sub(r"\s+", " ", (texte or "").strip())[:longueur]
+
+
 # ---------- Web ----------
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024  # 2 Mo max par envoi
@@ -1510,7 +1837,14 @@ border:1px solid color-mix(in srgb,var(--c) 35%,transparent);border-radius:999px
 .metier .barre{width:100%}
 .metier.secondaire{padding:10px 12px}
 .recettes-perso{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:5px;max-height:360px;overflow:auto}
-.recettes-perso li{display:flex;align-items:center;gap:8px;font-size:.84rem;min-width:0}
+.recettes-perso li{display:flex;align-items:center;gap:8px;font-size:.84rem;min-width:0;flex-wrap:wrap}
+/* Raids (v1.19.0) */
+.recette{position:relative}
+.bloc form.suppr{position:absolute;top:10px;right:10px}
+.artisan form{margin:0}.artisan .retirer{width:18px;height:18px;font-size:.75rem;border-radius:6px}
+.bloc form.ajout-boss input[name=nom]{flex:1 1 220px;min-width:0}
+.case{display:inline-flex;align-items:center;gap:6px;font-size:.88rem;color:var(--doux)}
+.bloc .case label{display:inline;font-weight:500}
 </style>
 """
 
@@ -1523,6 +1857,7 @@ ENTETE = """<header>
 {% if maj %}<span class="tag live">Mis à jour {{ maj }}</span>{% endif %}</div></div>
 <div class="actions">{% if titre %}<a class="cta" href="./">← Retour au classement</a>
 {% else %}<a class="cta" href="contribuer">Envoyer mes données</a>{% endif %}
+<a class="cta sec" href="raids">Raids</a>
 {% if discord_actif %}{% if session.discord %}<a class="cta sec" href="metiers">Métiers</a><a class="cta sec" href="moi">Mon compte</a><a class="cta sec" href="deconnexion">Déconnexion</a>
 {% else %}<a class="cta sec" href="{{ url_connexion() }}">Connexion Discord</a>{% endif %}{% endif %}</div>
 </header>"""
@@ -1836,6 +2171,16 @@ FICHE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 {% else %}<span class="vide">Aucun métier connu pour ce personnage.</span>{% endif %}
 </section>{% endif %}
 
+{% if raids.nombre %}<section class="carte bloc" id="raids">
+<div class="bloc-tete"><h2>Raids <small>{{ raids.nombre }} raid{{ "s" if raids.nombre > 1 }}</small></h2>
+<a class="cta sec fiche" href="raids">Tous les raids</a></div>
+<div class="table-wrap"><table><thead><tr><th>Date</th><th>Instance</th><th>Boss tués</th></tr></thead><tbody>
+{% for r in raids.derniers %}<tr><td class="num">{{ date_courte(r.date) }}</td><td><a class="lien-perso" href="raids/{{ r.id }}">{{ r.instance }}</a></td>
+<td class="num">{{ r.boss_tues }}/{{ r.boss_total }}</td></tr>{% endfor %}</tbody></table></div>
+{% if raids.loots %}<h3 class="r-sous">Loots reçus · {{ raids.loots|length }}</h3><ul class="recettes-perso">
+{% for l in raids.loots %}<li>{{ icone_recette(l.objet, True) }}{{ lien_recette(l.objet) }}<span class="r-sous">{{ l.boss }} · <a href="raids/{{ l.raid }}">{{ l.instance }} du {{ date_courte(l.date) }}</a>{% if l.reponse %} · {{ l.reponse }}{% endif %}</span></li>{% endfor %}</ul>{% endif %}
+</section>{% endif %}
+
 <section class="carte bloc">
 <div class="bloc-tete"><h2>Historique des niveaux <small>{{ historique|length }} montée{{ "s" if historique|length > 1 }} datée{{ "s" if historique|length > 1 }}</small></h2></div>
 <div class="table-wrap"><table><thead><tr><th>Niveau</th><th>Date</th><th>Depuis le niveau précédent</th></tr></thead><tbody>
@@ -2101,10 +2446,12 @@ def route_perso(nom):
         # Métiers (v1.16.0) : membres connectés seulement
         metiers = metiers_perso(con, nom) if f and DISCORD_SECRET and session.get("discord") else None
         lu = reglage(con, "metiers_lus")
+        raids = raids_perso(con, nom, bool(DISCORD_SECRET and session.get("discord"))) if f else None
     if f is None:
         abort(404)
     return render_template_string(FICHE, guilde=NOM_GUILDE, titre=nom, ordinal=ordinal, medailles=MEDAILLES,
-                                  date_lisible=date_lisible, metiers=metiers, metiers_lus=date_lisible(lu) if lu else None, **f)
+                                  date_lisible=date_lisible, metiers=metiers, metiers_lus=date_lisible(lu) if lu else None,
+                                  raids=raids, date_courte=date_courte, **f)
 
 
 def formulaire(**kw):
@@ -2274,7 +2621,9 @@ def route_retour_discord():
     session.clear()
     session.permanent = True
     session["discord"] = d = {"id": utilisateur["id"], "nom": noms[0], "noms": noms,
-                              "battletag": battletag(connexions)}
+                              "battletag": battletag(connexions),
+                              # v1.19.0 : rôle qui peut créer et modifier les raids (lu à la connexion)
+                              "raid": bool(DISCORD_ROLE_RAID and DISCORD_ROLE_RAID in (membre or {}).get("roles", []))}
     with db() as con:
         con.execute("UPDATE comptes SET discord_nom=?, battletag=? WHERE discord_id=?",
                     (d["nom"], d["battletag"], d["id"]))
@@ -2462,6 +2811,246 @@ def route_admin():
         sans_compte=sorted((p for p in cles_fichier() if p.casefold() not in lies), key=str.casefold))
 
 
+RAIDS_PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Raids — {{ guilde }}</title>""" + STYLE + """</head><body><div class="page">
+""" + ENTETE + """
+{% if message %}<div class="msg {{ classe }}">{{ message }}</div>{% endif %}
+{% if editeur %}<section class="grille2">
+<div class="carte bloc"><div class="bloc-tete"><h2><span class="ic">📜</span> Importer un rapport Warcraft Logs</h2></div>
+{% if wcl %}<form method="post"><input type="hidden" name="action" value="importer">
+<label>Lien du rapport<input name="lien" required placeholder="https://forever.warcraftlogs.com/reports/…"></label>
+<small>Un raid est créé par instance du rapport (combats de 10 joueurs ou plus) : boss tués, wipes, participants.</small>
+<div><button type="submit">Importer</button></div></form>
+{% else %}<p class="vide">Import désactivé : renseigner les options <code>wcl_client_id</code> et <code>wcl_client_secret</code> de l'app.</p>{% endif %}</div>
+<div class="carte bloc"><div class="bloc-tete"><h2><span class="ic">✍️</span> Créer un raid à la main</h2></div>
+<form method="post"><input type="hidden" name="action" value="creer">
+<label>Date<input type="date" name="date" required></label>
+<label>Instance<input name="instance" list="instances" required></label>
+<label>Note<input name="note" maxlength="200"></label>
+<div><button type="submit">Créer</button></div></form></div>
+<datalist id="instances">{% for i in instances %}<option value="{{ i }}">{% endfor %}</datalist>
+</section>{% endif %}
+<section class="carte bloc">
+<div class="bloc-tete"><h2>Raids de la guilde <small>{{ raids|length }} raid{{ "s" if raids|length > 1 }}</small></h2></div>
+{% if raids %}<div class="table-wrap"><table><thead><tr><th>Date</th><th>Instance</th><th>Boss tués</th><th>Participants</th><th>Log</th></tr></thead><tbody>
+{% for r in raids %}<tr><td class="num">{{ date_courte(r.date) }}</td>
+<td class="nom"><a class="lien-perso" href="raids/{{ r.id }}">{{ r.instance }}</a></td>
+<td class="num">{{ r.boss_tues }}/{{ r.boss_total }}</td><td class="num">{{ r.participants }}</td>
+<td>{% if r.lien_wcl %}<a href="{{ r.lien_wcl }}" target="_blank" rel="noopener">Warcraft Logs</a>{% else %}—{% endif %}</td></tr>
+{% endfor %}</tbody></table></div>
+{% else %}<div class="vide-etat">Aucun raid enregistré pour l'instant.</div>{% endif %}
+{% if not connecte and discord_actif %}<small>Les loots sont visibles des membres connectés : <a href="{{ url_connexion() }}">connexion Discord</a>.</small>{% endif %}
+</section>
+""" + PIED + """</div></body></html>"""
+
+RAID_PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<base href="../"><title>{{ raid.instance }} du {{ date_courte(raid.date) }} — {{ guilde }}</title>""" + STYLE + WOWHEAD_JS + """</head><body>""" + RECETTE + """<div class="page">
+""" + ENTETE + """
+{% if message %}<div class="msg {{ classe }}">{{ message }}</div>{% endif %}
+<section class="stats">
+ <div class="carte stat"><span>Date</span><b class="num">{{ date_courte(raid.date) }}</b><em>{% if raid.fin and raid.date %}{{ raid.date[11:16] }} → {{ raid.fin[11:16] }}{% else %}&nbsp;{% endif %}</em></div>
+ <div class="carte stat"><span>Boss tués</span><b class="num">{{ raid.boss_tues }}/{{ raid.boss_total }}</b><em>&nbsp;</em></div>
+ <div class="carte stat"><span>Participants</span><b class="num">{{ raid.participants }}</b><em>&nbsp;</em></div>
+ <div class="carte stat"><span>Loots</span><b class="num">{{ nb_loots if connecte else "—" }}</b><em>{% if raid.lien_wcl %}<a href="{{ raid.lien_wcl }}" target="_blank" rel="noopener">Warcraft Logs</a>{% else %}&nbsp;{% endif %}</em></div>
+</section>
+{% if raid.note %}<p class="carte bloc">{{ raid.note }}</p>{% endif %}
+
+<section class="carte bloc" id="boss">
+<div class="bloc-tete"><h2>Boss <small>{{ raid.instance }}</small></h2>
+<a class="cta sec fiche" href="raids">Tous les raids</a></div>
+<div class="table-wrap"><table><thead><tr><th>Boss</th><th>Résultat</th><th>Wipes</th><th>Heure</th><th>Durée</th>{% if editeur %}<th></th>{% endif %}</tr></thead><tbody>
+{% for b in boss %}<tr><td class="nom">{% if b.lien %}<a class="lien-perso" href="{{ b.lien }}" target="_blank" rel="noopener">{{ b.nom }}</a>{% else %}{{ b.nom }}{% endif %}</td>
+<td>{% if b.tue %}<span class="puce verifie">Tué</span>{% else %}<span class="puce exclu">Pas tué</span>{% endif %}</td>
+<td class="num">{{ b.wipes or 0 }}</td><td class="num">{{ b.heure[11:16] if b.heure else "—" }}</td><td class="num">{{ b.duree_txt or "—" }}</td>
+{% if editeur %}<td><form method="post" class="ligne-form"><input type="hidden" name="action" value="supprimer_boss"><input type="hidden" name="nom" value="{{ b.nom }}">
+<button class="sec retirer" title="Retirer ce boss" aria-label="Retirer {{ b.nom }}">×</button></form></td>{% endif %}</tr>
+{% else %}<tr><td colspan="6">Aucun boss enregistré.</td></tr>{% endfor %}
+</tbody></table></div>
+{% if editeur %}<form method="post" class="ligne-form ajout-boss"><input type="hidden" name="action" value="ajouter_boss">
+<input name="nom" required placeholder="Ajouter un boss" maxlength="60" list="liste-boss" aria-label="Nom du boss">
+<span class="case"><input type="checkbox" name="tue" value="1" checked id="boss-tue"><label for="boss-tue">tué</label></span><button type="submit">Ajouter</button></form>
+<datalist id="liste-boss">{% for n in boss_instance %}<option value="{{ n }}">{% endfor %}</datalist>{% endif %}
+</section>
+
+<section class="carte bloc" id="participants">
+<div class="bloc-tete"><h2>Participants <small>{{ raid.participants }} · nombre de boss affrontés</small></h2></div>
+{% for classe, membres in classes %}<div class="sec"><h3 class="r-sous">{{ classe }} · {{ membres|length }}</h3><div class="artisans">
+{% for p in membres %}<span class="artisan" style="--c:{{ couleur(p.classe) }}">
+{% if p.fiche %}<a class="lien-perso" href="perso/{{ p.nom|urlencode }}">{{ p.nom }}</a>{% else %}{{ p.nom }}{% endif %}
+{% if p.boss is not none %} <span class="num">{{ p.boss }}/{{ raid.boss_total }}</span>{% else %} <span class="puce">ajouté</span>{% endif %}
+{% if p.joueur %} <span class="num">@{{ p.joueur.pseudo }}</span>{% endif %}
+{% if editeur %}<form method="post" class="ligne-form"><input type="hidden" name="action" value="retirer_participant"><input type="hidden" name="nom" value="{{ p.nom }}">
+<button class="sec retirer" title="Retirer" aria-label="Retirer {{ p.nom }}">×</button></form>{% endif %}</span>{% endfor %}
+</div></div>{% else %}<div class="vide-etat">Aucun participant enregistré.</div>{% endfor %}
+{% if editeur %}<form method="post"><input type="hidden" name="action" value="ajouter_participants">
+<label>Ajouter des participants<input name="noms" list="liste-persos" placeholder="Noms séparés par des virgules"></label>
+<div><button type="submit">Ajouter</button></div></form>{% endif %}
+</section>
+
+<section class="carte bloc" id="loots">
+<div class="bloc-tete"><h2>Loots <small>{{ "visible des membres connectés" if connecte else "réservé aux membres connectés" }}</small></h2></div>
+{% if connecte %}
+{% for nom, liste in loots %}<div class="sec"><h3 class="r-sous">{{ nom }}</h3><div class="recettes">
+{% for l in liste %}<div class="recette">{{ icone_recette(l.objet) }}<div class="r-corps"><span>{{ lien_recette(l.objet) }}</span>
+<span class="r-sous">→ <b>{{ l.receveur }}</b>{% if l.reponse %} · {{ l.reponse }}{% endif %}{% if l.note %} · {{ l.note }}{% endif %}</span>
+{% if editeur %}<form method="post" class="ligne-form suppr"><input type="hidden" name="action" value="supprimer_loot"><input type="hidden" name="loot" value="{{ l.id }}">
+<button class="sec retirer" title="Supprimer ce loot" aria-label="Supprimer ce loot">×</button></form>{% endif %}</div></div>
+{% endfor %}</div></div>{% else %}<div class="vide-etat">Aucun loot enregistré.</div>{% endfor %}
+{% if editeur %}<form method="post"><input type="hidden" name="action" value="ajouter_loots">
+<p class="aide">Objet : lien Wowhead ou numéro de l'objet. Les lignes sans objet sont ignorées.</p>
+<div class="table-wrap"><table><thead><tr><th>Objet</th><th>Boss</th><th>Receveur</th><th>Réponse</th><th>Note</th></tr></thead><tbody>
+{% for i in range(5) %}<tr><td><input name="objet" placeholder="wowhead.com/…/item=…" aria-label="Objet"></td>
+<td><select name="boss" aria-label="Boss">{% for n in noms_boss %}<option>{{ n }}</option>{% endfor %}<option>Trash</option></select></td>
+<td><input name="receveur" list="liste-persos" aria-label="Receveur"></td>
+<td><select name="reponse" aria-label="Réponse">{% for k, v in reponses.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></td>
+<td><input name="note" maxlength="100" aria-label="Note"></td></tr>{% endfor %}
+</tbody></table></div><div><button type="submit">Enregistrer les loots</button></div></form>{% endif %}
+{% elif discord_actif %}<p class="vide"><a href="{{ url_connexion() }}">Connecte-toi avec Discord</a> pour voir les loots.</p>{% endif %}
+</section>
+
+{% if editeur %}<datalist id="liste-persos">{% for n in noms_persos %}<option value="{{ n }}">{% endfor %}</datalist>
+<datalist id="instances">{% for i in instances %}<option value="{{ i }}">{% endfor %}</datalist>
+<section class="grille2">
+<div class="carte bloc"><div class="bloc-tete"><h2>Modifier le raid</h2></div>
+<form method="post"><input type="hidden" name="action" value="modifier">
+<label>Date<input type="datetime-local" name="date" value="{{ (raid.date or '')[:16] }}" required></label>
+<label>Instance<input name="instance" list="instances" value="{{ raid.instance }}" required></label>
+{% if inconnus %}<small>Boss inconnus du site ({{ inconnus|map(attribute='nom')|join(', ') }}) : l'instance choisie sera retenue pour les prochains imports.</small>{% endif %}
+<label>Note<input name="note" maxlength="200" value="{{ raid.note or '' }}"></label>
+<div><button type="submit">Enregistrer</button></div></form></div>
+<div class="carte bloc danger"><div class="bloc-tete"><h2>Supprimer le raid</h2></div>
+<p>Supprime le raid, ses boss, ses participants et ses loots.</p>
+<form method="post" onsubmit="return confirm('Supprimer ce raid ?')"><input type="hidden" name="action" value="supprimer_raid">
+<div><button class="danger-btn" type="submit">Supprimer</button></div></form></div>
+</section>{% endif %}
+""" + PIED + """</div></body></html>"""
+
+
+def page_raids(**kw):
+    with db() as con:
+        raids = liste_raids(con)
+    return render_template_string(RAIDS_PAGE, guilde=NOM_GUILDE, titre="Raids", raids=raids, date_courte=date_courte,
+                                  editeur=peut_editer_raids(), wcl=wcl_actif(), instances=INSTANCES,
+                                  connecte=bool(DISCORD_SECRET and session.get("discord")), **kw)
+
+
+@app.route("/raids", methods=["GET", "POST"])
+def route_raids():
+    if request.method == "GET":
+        return page_raids()
+    if not peut_editer_raids():
+        abort(403)
+    action, auteur = request.form.get("action"), session["discord"]["nom"]
+    if action == "importer":
+        code = code_rapport(request.form.get("lien"))
+        if not wcl_actif():
+            return page_raids(message="Import Warcraft Logs désactivé (options wcl_client_*).", classe="err"), 400
+        if not code:
+            return page_raids(message="Lien de rapport Warcraft Logs invalide.", classe="err"), 400
+        crees, erreur = importer_rapport(code, auteur)
+        if not crees:
+            return page_raids(message=erreur, classe="err"), 400
+        return page_raids(message=f"{len(crees)} raid{'s' if len(crees) > 1 else ''} importé{'s' if len(crees) > 1 else ''}.", classe="ok")
+    if action == "creer":
+        date, instance = date_saisie(request.form.get("date")), nom_libre(request.form.get("instance"), 60)
+        if not date or not instance:
+            return page_raids(message="Date et instance obligatoires.", classe="err"), 400
+        with db() as con:
+            rid = con.execute("INSERT INTO raids(date, instance, rapport, fin, note, cree_par, cree_le) VALUES(?,?,?,?,?,?,?)",
+                              (date, instance, None, None, nom_libre(request.form.get("note"), 200), auteur, maintenant())).lastrowid
+        return redirect(f"raids/{rid}")
+    abort(400)
+
+
+def modifier_raid(con, rid, action, form, auteur):
+    """Actions de la page d'un raid → (message, classe) ; ("supprime", …) après suppression."""
+    if action == "modifier":
+        date, instance = date_saisie(form.get("date")), nom_libre(form.get("instance"), 60)
+        if not date or not instance:
+            return "Date et instance obligatoires.", "err"
+        con.execute("UPDATE raids SET date=?, instance=?, note=? WHERE id=?", (date, instance, nom_libre(form.get("note"), 200), rid))
+        if instance != INSTANCE_INCONNUE:  # boss inconnus du site : instance retenue pour les prochains imports
+            for b in con.execute("SELECT encounter, nom FROM raid_boss WHERE raid=? AND encounter IS NOT NULL", (rid,)).fetchall():
+                if boss_de(b["encounter"], {})[0] is None:
+                    con.execute("INSERT OR REPLACE INTO boss_connus VALUES(?,?,?)", (b["encounter"], instance, b["nom"]))
+        return "Raid modifié.", "ok"
+    if action == "ajouter_boss":
+        nom = nom_libre(form.get("nom"), 60)
+        if not nom:
+            return "Nom du boss obligatoire.", "err"
+        con.execute("""INSERT INTO raid_boss(raid, nom, tue, wipes) VALUES(?,?,?,0)
+                       ON CONFLICT(raid, nom) DO UPDATE SET tue=excluded.tue""", (rid, nom, int(form.get("tue") == "1")))
+        return f"{nom} ajouté.", "ok"
+    if action == "supprimer_boss":
+        con.execute("DELETE FROM raid_boss WHERE raid=? AND nom=?", (rid, form.get("nom", "")))
+        return "Boss retiré.", "ok"
+    if action == "ajouter_participants":
+        noms = [n for n in (nom_libre(x) for x in re.split(r"[,\n;]", form.get("noms", ""))) if n]
+        con.executemany("INSERT OR IGNORE INTO raid_participants VALUES(?,?,?,?,?)", [(rid, n, "", None, "manuel") for n in noms])
+        return (f"{len(noms)} participant{'s' if len(noms) > 1 else ''} ajouté{'s' if len(noms) > 1 else ''}.", "ok") if noms \
+            else ("Aucun nom saisi.", "err")
+    if action == "retirer_participant":
+        con.execute("DELETE FROM raid_participants WHERE raid=? AND nom=?", (rid, form.get("nom", "")))
+        return "Participant retiré.", "ok"
+    if action == "ajouter_loots":
+        lignes = zip(form.getlist("objet"), form.getlist("boss"), form.getlist("receveur"), form.getlist("reponse"), form.getlist("note"))
+        a_ajouter, erreurs = [], []
+        for objet, boss, receveur, reponse, note in lignes:
+            if not objet.strip():
+                continue
+            id_ = id_objet(objet)
+            receveur = nom_libre(receveur)
+            if not id_ or not receveur:
+                erreurs.append(objet.strip()[:40])
+                continue
+            a_ajouter.append((rid, id_, nom_libre(boss, 60) or TRASH, receveur, reponse if reponse in REPONSES else "autre",
+                              nom_libre(note, 100), auteur, maintenant()))
+        if erreurs:
+            return f"Ligne invalide (objet ou receveur manquant) : {', '.join(erreurs)}. Rien n'a été enregistré.", "err"
+        if not a_ajouter:
+            return "Aucun loot saisi.", "err"
+        con.commit()  # lire_objet() ouvre sa propre connexion
+        for l in a_ajouter:
+            lire_objet(l[1])
+        con.executemany("INSERT INTO loots(raid, objet, boss, receveur, reponse, note, saisi_par, date) VALUES(?,?,?,?,?,?,?,?)", a_ajouter)
+        return f"{len(a_ajouter)} loot{'s' if len(a_ajouter) > 1 else ''} enregistré{'s' if len(a_ajouter) > 1 else ''}.", "ok"
+    if action == "supprimer_loot":
+        con.execute("DELETE FROM loots WHERE raid=? AND id=?", (rid, form.get("loot", "")))
+        return "Loot supprimé.", "ok"
+    if action == "supprimer_raid":
+        for table in ("raid_boss", "raid_participants", "loots"):
+            con.execute(f"DELETE FROM {table} WHERE raid=?", (rid,))
+        con.execute("DELETE FROM raids WHERE id=?", (rid,))
+        return "supprime", "ok"
+    return "Action inconnue.", "err"
+
+
+@app.route("/raids/<int:rid>", methods=["GET", "POST"])
+def route_raid(rid):
+    message, classe = None, "ok"
+    with db() as con:
+        if not con.execute("SELECT 1 FROM raids WHERE id=?", (rid,)).fetchone():
+            abort(404)
+        if request.method == "POST":
+            if not peut_editer_raids():
+                abort(403)
+            message, classe = modifier_raid(con, rid, request.form.get("action"), request.form, session["discord"]["nom"])
+            if message == "supprime":
+                con.commit()
+                return redirect("../raids")
+        connecte = bool(DISCORD_SECRET and session.get("discord"))
+        d = detail_raid(con, rid, connecte)
+        noms_persos = [r[0] for r in con.execute("SELECT nom FROM personnages ORDER BY nom")]
+    editeur = peut_editer_raids()
+    boss_instance = [n for e, (i, n) in BOSS.items() if i == d["raid"]["instance"]]
+    return render_template_string(RAID_PAGE, guilde=NOM_GUILDE, titre=f"{d['raid']['instance']} — {date_courte(d['raid']['date'])}",
+                                  date_courte=date_courte, editeur=editeur, connecte=connecte, message=message, classe=classe,
+                                  reponses=REPONSES, instances=INSTANCES, noms_persos=noms_persos,
+                                  boss_instance=boss_instance, **d), 400 if classe == "err" else 200
+
+
 @app.route("/export.json")
 def route_export():
     verifier_token()
@@ -2479,6 +3068,12 @@ def route_export():
             "morts": [dict(r) for r in con.execute("SELECT * FROM morts ORDER BY nom, stat")],
             "metiers": [dict(r) for r in con.execute("SELECT * FROM metiers ORDER BY nom, metier")],
             "recettes_connues": [dict(r) for r in con.execute("SELECT * FROM recettes_connues ORDER BY nom, recette")],
+            # v1.19.0 : raids (pas vidés par la remise à zéro)
+            "raids": [dict(r) for r in con.execute("SELECT * FROM raids ORDER BY date, id")],
+            "raid_boss": [dict(r) for r in con.execute("SELECT * FROM raid_boss ORDER BY raid, heure")],
+            "raid_participants": [dict(r) for r in con.execute("SELECT * FROM raid_participants ORDER BY raid, nom")],
+            "loots": [dict(r) for r in con.execute("SELECT * FROM loots ORDER BY raid, id")],
+            "boss_connus": [dict(r) for r in con.execute("SELECT * FROM boss_connus ORDER BY encounter")],
         }
     return app.response_class(
         json.dumps(donnees, ensure_ascii=False, indent=2), mimetype="application/json",

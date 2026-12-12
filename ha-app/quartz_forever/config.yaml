@@ -1,5 +1,5 @@
 name: Quartz Forever
-version: "1.18.0"
+version: "1.19.0"
 slug: quartz_forever
 description: Suivi de progression de la guilde Quartz Forever
 url: https://quartz.gawel.be
@@ -27,6 +27,9 @@ options:
   bnet_version_static: ""
   bnet_royaume: ""
   bnet_guilde: ""
+  wcl_client_id: ""
+  wcl_client_secret: ""
+  discord_role_raid: ""
 schema:
   nom_guilde: str
   token: password
@@ -43,3 +46,6 @@ schema:
   bnet_version_static: "str?"
   bnet_royaume: "str?"
   bnet_guilde: "str?"
+  wcl_client_id: "str?"
+  wcl_client_secret: "password?"
+  discord_role_raid: "str?"

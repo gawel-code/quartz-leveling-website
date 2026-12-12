@@ -5,7 +5,7 @@ Site public de progression de la guilde **Quartz Forever** (Horde, serveur PvE) 
 classement des membres, tableau d'honneur des paliers, classement des morts, fil d'activité, annonces Discord
 et, pour les membres connectés, les métiers et recettes connues de la guilde.
 
-**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.18.0
+**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.19.0
 
 ## Fonctionnement
 
@@ -70,6 +70,18 @@ WoW + addon GuildExport ──► GuildExport.lua (SavedVariables, écrit à la 
   « Métiers » (compétence de chaque métier, recettes des métiers de fabrication ; récolte et pêche :
   compétence seule). Un membre qui quitte la guilde disparaît des métiers à la lecture suivante ; un
   profil non publié garde ses dernières données.
+- **Raids** (v1.19.0) : `/raids` (lien « Raids » dans l'en-tête, public) liste les raids de la guilde
+  (date, instance, boss tués, participants, lien Warcraft Logs) ; `/raids/<id>` détaille les boss (tué ou
+  non, wipes, heure, durée, lien vers le combat), les participants groupés par classe (nombre de boss
+  affrontés, @joueur, lien vers la fiche si le perso est connu ; un pick-up reste un simple nom) et les
+  **loots par boss** (réservés aux membres connectés). Un raid = une instance : un rapport qui enchaîne
+  Onyxia et MC donne deux raids. Création par les admins et le rôle Discord `discord_role_raid` :
+  **import d'un rapport Warcraft Logs** par son lien (combats de 10 joueurs ou plus, donjons ignorés ;
+  annonce Discord « ⚔️ Cœur du Magma du 10/12/2026 : 9/10 boss tués, 38 participants »), ou raid créé à
+  la main ; boss, participants (banc, retardataires) et loots s'ajoutent ou se retirent sur la page du
+  raid. Loot : lien Wowhead ou numéro de l'objet (nom français, qualité et icône lus sur l'API Blizzard),
+  boss ou « Trash », receveur, réponse (BiS, Upgrade, Offspec, Désenchant, Autre), note. Fiche
+  personnage : bloc « Raids » (nombre, 5 derniers, loots reçus pour les membres connectés).
 - **Mules et banques** : dans `/admin`, un personnage peut être exclu de la progression (mule,
   banque, autre) : il sort du classement, du tableau d'honneur, des annonces, du récap et de la
   courbe ; ses niveaux restent enregistrés et « Réintégrer » lui rend ses paliers, sans annonce.
@@ -123,6 +135,8 @@ Flask + SQLite, servi par gunicorn (1 worker) sur le port 8080.
 | `GET /` | public | classement, tableau d'honneur, classement des morts, fil d'activité |
 | `GET /perso/<nom>` | public | fiche d'un personnage (404 si inconnu ou exclu) ; bloc « Métiers » pour les membres connectés |
 | `GET /metiers` | session Discord | recettes connues dans la guilde, par métier (sinon redirection vers la connexion Discord ; 404 si la connexion Discord est désactivée) |
+| `GET/POST /raids` | public (création : admin ou rôle raid) | liste des raids ; import d'un rapport Warcraft Logs, création à la main |
+| `GET/POST /raids/<id>` | public (loots : session Discord ; modification : admin ou rôle raid) | détail d'un raid ; boss, participants et loots à ajouter / retirer, modifier ou supprimer le raid |
 | `GET /icone/<id>.jpg` | public | icône d'une recette, d'une spé ou d'une classe, téléchargée une fois depuis Blizzard et servie par le site |
 | `GET/POST /contribuer` | clé du membre | formulaire d'envoi du fichier `GuildExport.lua` |
 | `POST /envoyer` | en-tête `X-Cle` | envoi du fichier (utilisé par le script PowerShell) |
@@ -143,10 +157,11 @@ par niveau atteint, avec sa date), `exploits` (paliers de 10, rang par date rée
 `envois` (journal des envois), `morts` (statistiques de morts de l'API, v1.14.0), `metiers` / `recettes_connues` (photo quotidienne de l'API, v1.16.0),
 `recettes` (fiches de recettes en français : objet, qualité, composants, icône ; cache jamais vidé), `reglages`
 (date de la dernière lecture des métiers), `icones_officielles` (icônes de spé et de classe, v1.17.0, gardées), `proprietaires` (perso → pseudo, source), `inactifs` (persos exclus :
-mules, banques), `comptes` (Discord ↔ pseudo, BattleTag lu sur Discord ou saisi ; clé créée sur le site, sinon
+mules, banques), `raids` / `raid_boss` / `raid_participants` / `loots` (v1.19.0), `objets` (fiches d'objets en cache),
+`boss_connus` (instance d'un boss inconnu du site, retenue quand un officier la choisit), `comptes` (Discord ↔ pseudo, BattleTag lu sur Discord ou saisi ; clé créée sur le site, sinon
 celle de `cles.txt`, qu'elle remplace). Dates ISO à la seconde. `/reinitialiser` vide la
 progression, les envois, les morts, les métiers, les associations et les exclusions de personnages, mais pas les comptes (pseudos, clés,
-BattleTags), les noms des rangs, le cache des recettes ni les sessions. Les sessions sont signées par `secret.key`
+BattleTags), les noms des rangs, le cache des recettes, les raids ni les sessions. Les sessions sont signées par `secret.key`
 (créée au premier démarrage, à côté de la base) ; les icônes des recettes sont dans `icones/`, à côté de la base.
 
 ### Options de l'app Home Assistant
@@ -165,6 +180,17 @@ BattleTags), les noms des rangs, le cache des recettes ni les sessions. Les sess
 | `bnet_espace` | jeu dans l'espace de noms : `classic1x` (Classic Era, SoD, Anniversary) ; `forever` pour WoW Forever |
 | `bnet_version_static` | version de l'espace statique (races, classes), ex. `1.60.1_70399` → `static-1.60.1_70399-forever-eu` ; vide = sans version, puis repli sur la version citée par le roster |
 | `bnet_royaume` / `bnet_guilde` | royaume et guilde lus (noms ou slugs) ; `bnet_guilde` vide = API désactivée ; `bnet_royaume` **vide pour Forever** (guildes sans royaume) |
+| `wcl_client_id` / `wcl_client_secret` | client API Warcraft Logs (www.warcraftlogs.com/api/clients) ; vide = import des rapports désactivé (création à la main seulement) |
+| `discord_role_raid` | rôle Discord qui peut créer et modifier les raids (en plus des admins), lu à la connexion : se reconnecter après l'avoir reçu ; vide = admins seulement |
+
+**Warcraft Logs** (v1.19.0) : API v2 en `client_credentials`, donc rapports **publics ou non listés**
+seulement. Les rapports Forever (`forever.warcraftlogs.com/reports/<code>`) se lisent par leur code sur
+l'endpoint Classic (`classic.warcraftlogs.com/api/v2/client`) : celui de Forever ne répond pas encore, et
+la guilde n'est pas encore cherchable (pas de liste automatique des rapports). WCL ne donne pas de zone
+fiable pour Forever : l'instance vient d'une table des boss du site (identifiants Blizzard des raids de
+Classic : MC, Onyxia, BWL, ZG, AQ20, AQ40, Naxxramas ; ids préfixés de WCL ramenés à la base). Un boss
+inconnu va dans « Instance inconnue » ; l'instance choisie ensuite sur la page du raid est retenue pour
+les imports suivants.
 
 **API Blizzard** (v1.9.0) : à chaque `/collecter`, le roster de la guilde (nom, race, classe,
 niveau) est lu et fusionné comme un envoi (niveau le plus haut gardé, annonces normales, sans
@@ -252,6 +278,7 @@ pytest -q
 
 | Version | Changements |
 |---|---|
+| 1.19.0 | Raids : pages `/raids` et `/raids/<id>` (boss tués, wipes, participants par classe, loots par boss réservés aux membres connectés), import d'un rapport Warcraft Logs par son lien (un raid par instance, annonce Discord), création et saisie à la main (boss, participants, loots par lien Wowhead), bloc « Raids » sur la fiche ; options `wcl_client_id`, `wcl_client_secret`, `discord_role_raid` |
 | 1.18.0 | Classement des morts hors champs de bataille (affichées entre parenthèses, colonne gardée ; Vanndar plus compté deux fois) ; récap Discord sans le top 15 (figé) : seulement les progressions des 12 dernières heures, pas de message si personne n'a progressé ; `/recap` renvoie `envoye` |
 | 1.17.0 | Classement à niveau égal par ordre d'arrivée à ce niveau (accueil, place sur la fiche, récap Discord) : les 60 restent dans l'ordre où ils l'ont atteint ; icônes officielles des spés et des classes (lues une fois sur l'API, servies par le site) à la place des icônes dessinées en v1.15.0 |
 | 1.16.0 | Métiers (membres connectés) : lecture quotidienne de `/professions` par l'API (en tâche de fond, première collecte après 5 h ; bouton dans l'admin), page `/metiers` (onglets par métier de fabrication, recettes en français avec icône, qualité, composants, lien et infobulle Wowhead, artisans par compétence, recherche) et bloc « Métiers » sur la fiche ; icônes servies par le site (`/icone/<id>.jpg`) |
