@@ -5,7 +5,7 @@ Site public de progression de la guilde **Quartz Forever** (Horde, serveur PvE) 
 classement des membres, tableau d'honneur des paliers, classement des morts, fil d'activité, annonces Discord
 et, pour les membres connectés, les métiers et recettes connues de la guilde.
 
-**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.19.1
+**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.19.2
 
 ## Fonctionnement
 
@@ -187,11 +187,11 @@ BattleTags), les noms des rangs, le cache des recettes, les raids ni les session
 **Warcraft Logs** (v1.19.0) : API v2 en `client_credentials`, donc rapports **publics ou non listés**
 seulement. Les rapports Forever (`forever.warcraftlogs.com/reports/<code>`) se lisent par leur code sur
 l'endpoint Classic (`classic.warcraftlogs.com/api/v2/client`) : celui de Forever ne répond pas encore, et
-la guilde n'est pas encore cherchable (pas de liste automatique des rapports). WCL ne donne pas de zone
-fiable pour Forever : l'instance vient d'une table des boss du site (identifiants Blizzard des raids de
-Classic : MC, Onyxia, BWL, ZG, AQ20, AQ40, Naxxramas ; ids préfixés de WCL ramenés à la base). Un boss
-inconnu va dans « Instance inconnue » ; l'instance choisie ensuite sur la page du raid est retenue pour
-les imports suivants.
+la guilde n'est pas encore cherchable (pas de liste automatique des rapports). L'instance vient d'une table
+des boss du site : raids de Forever (Barrow Deeps, Hyjal Summit ; noms anglais de WCL, faute de traduction)
+et de Classic (MC, Onyxia, BWL, ZG, AQ20, AQ40, Naxxramas ; ids préfixés de WCL ramenés à la base). Un boss
+inconnu prend la zone du rapport (renseignée par WCL pour les raids de Forever), sinon « Instance inconnue » ;
+l'instance choisie ensuite sur la page du raid est retenue pour les imports suivants.
 
 **API Blizzard** (v1.9.0) : à chaque `/collecter`, le roster de la guilde (nom, race, classe,
 niveau) est lu et fusionné comme un envoi (niveau le plus haut gardé, annonces normales, sans
@@ -279,6 +279,7 @@ pytest -q
 
 | Version | Changements |
 |---|---|
+| 1.19.2 | Raids : Barrow Deeps et Hyjal Summit (raids propres à Forever, 21 boss) reconnus à l'import Warcraft Logs et proposés à la saisie ; boss inconnu rangé sous la zone du rapport plutôt qu'en « Instance inconnue » |
 | 1.19.1 | Loots : objet affiché « [Nom] » à la couleur de sa qualité ; nom et qualité lus sur Wowhead quand la fiche Blizzard de l'objet manque (objets propres à Forever : icône présente, fiche en 404) ; objets restés sans nom relus à l'affichage du raid |
 | 1.19.0 | Raids : pages `/raids` et `/raids/<id>` (boss tués, wipes, participants par classe, loots par boss réservés aux membres connectés), import d'un rapport Warcraft Logs par son lien (un raid par instance, annonce Discord), création et saisie à la main (boss, participants, loots par lien Wowhead), bloc « Raids » sur la fiche ; options `wcl_client_id`, `wcl_client_secret`, `discord_role_raid` |
 | 1.18.0 | Classement des morts hors champs de bataille (affichées entre parenthèses, colonne gardée ; Vanndar plus compté deux fois) ; récap Discord sans le top 15 (figé) : seulement les progressions des 12 dernières heures, pas de message si personne n'a progressé ; `/recap` renvoie `envoye` |
