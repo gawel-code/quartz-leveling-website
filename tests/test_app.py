@@ -1572,6 +1572,26 @@ def test_analyser_rapport(client):
     assert g["analyser_rapport"](RAPPORT, {3400: ("Crypte oubliée", "Nouveau Boss")})[2]["instance"] == "Crypte oubliée"
 
 
+
+def test_raids_de_forever_et_zone_du_rapport(client):
+    """Barrow Deeps et Hyjal Summit (rapports réels du 12/12) ; boss inconnu → zone du rapport."""
+    g = client.application.view_functions["index"].__globals__
+    raid10 = list(range(1, 11))
+    rapport = {"startTime": DEBUT, "zone": {"id": 3003, "name": "Barrow Deeps"},
+               "masterData": {"actors": [{"id": i, "name": f"Membre {i}", "subType": "Rogue"} for i in raid10]},
+               "fights": [combat(18, 3491, "Chillhowl", True, 10, 3, raid10),
+                          combat(39, 3489, "Khalith the Dreadspinner", False, 20, 2, raid10),
+                          combat(42, 3489, "Khalith the Dreadspinner", True, 25, 3, raid10),
+                          combat(50, 3337, "Bandalar, Summit Guardian", True, 40, 4, raid10),
+                          combat(60, 3999, "Boss futur", True, 60, 4, raid10)]}
+    raids = g["analyser_rapport"](rapport, {})
+    assert [r["instance"] for r in raids] == ["Barrow Deeps", "Hyjal Summit"]
+    assert [(b["nom"], b["tue"], b["wipes"]) for b in raids[0]["boss"]] == [
+        ("Chillhowl", True, 0), ("Khalith the Dreadspinner", True, 1), ("Boss futur", True, 0)]
+    assert {"Barrow Deeps", "Hyjal Summit"} <= set(g["INSTANCES"])
+    sans_zone = dict(rapport, zone=None, fights=rapport["fights"][-1:])
+    assert g["analyser_rapport"](sans_zone, {})[0]["instance"] == "Instance inconnue"
+
 @pytest.fixture
 def raids_client(discord_client, monkeypatch):
     """Discord + Warcraft Logs simulés. Renvoie (client, connecter, état) ; état["rapports"] = {code: rapport}."""

@@ -310,8 +310,11 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `masterData.actors(type: Player)` (`name` = « Prénom Nom » complet, `subType` anglais → `CLASSES_WCL`) + `fights(killType:
   Encounters)` (`encounterID`, `kill`, `size`, temps relatifs en ms, `friendlyPlayers` = ids d'acteurs).
   `analyser_rapport(rapport, connus)` : combats `size >= TAILLE_RAID` (10), instance par `boss_de()` = table `BOSS`
-  (ids Blizzard des raids de Classic vérifiés sur le `worldData` WCL le 12/12, noms FR en dur) puis id % 10000 si ≥ 100000
-  (WCL : 150663, 201084, 251118) puis `boss_connus` ; sinon `INSTANCE_INCONNUE`. Par boss : victoire (heure, durée,
+  (raids de Forever **Barrow Deeps** (zone WCL 3003, raid à 10, ids 3483–3491) et **Hyjal Summit** (zone 3002, raid à 20,
+  ids 3337–3349), noms anglais de WCL (journal Blizzard de Forever vide, pas de traduction connue) ; ids Blizzard des raids
+  de Classic vérifiés sur le `worldData` WCL le 12/12, noms FR en dur) puis id % 10000 si ≥ 100000 (WCL : 150663, 201084,
+  251118) puis `boss_connus` ; sinon zone du rapport (`zone.name`, renseignée pour les raids Forever, nulle pour les
+  donjons ; v1.19.2), sinon `INSTANCE_INCONNUE`. Par boss : victoire (heure, durée,
   combat) ou dernier essai, wipes = essais ratés. `importer_rapport()` : un raid par instance, (rapport, instance) déjà
   importé ignoré, `annoncer_raid()` (un message Discord par raid créé, rien ensuite). `modifier_raid()` : actions de la
   page ; changer l'instance d'un raid aux boss inconnus de `BOSS` les inscrit dans `boss_connus`.
@@ -384,7 +387,12 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `external_hostname` = `ha.gawel.be`). Modifiable via `ha_manage_app(options=…)` en renvoyant
   **toute** la liste `additional_hosts`, puis redémarrage (le connecteur coupe ~1 min, normal).
 
-## État au 12 décembre 2026 (v1.19.1 déployée)
+## État au 12 décembre 2026 (v1.19.1 déployée, v1.19.2 en attente de merge)
+- ⏳ v1.19.2 : raids de Forever. Rapports d'exemple fournis par Gaël le 12/12 (`b2FQ6BPqMRLGjZXr` Barrow Deeps,
+  `XK6vAzBt8Rhg39jr` Hyjal Summit, autres guildes) : boss inconnus de la table (ids ≠ Classic) → « Instance inconnue ».
+  Ajout des deux raids à `_BOSS` / `INSTANCES` et repli sur la zone du rapport ; rejoué contre l'API WCL sur les deux
+  rapports (5 boss Barrow Deeps, 11 Hyjal dont Council of Thorns non tué, 21 wipes). Raid saisi à la main en prod sous
+  « The Barrow Deeps » : à renommer « Barrow Deeps » pour avoir la liste des boss.
 - ✅ v1.19.1 (mergée le 12/12, PR #52) : nom des loots. Vu par Gaël le 12/12 (1ᵉʳ loot saisi en prod) : « Objet n° 278992 » avec la bonne icône :
   `/data/wow/item/278992` en 404 (espaces Forever avec ou sans version, classic1x, retail) alors que
   `/data/wow/media/item/278992` répond ; 19019 a bien sa fiche. Repli `wowhead_objet()` (voir *Serveur*, Raids) ;
@@ -399,8 +407,8 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   réponses) : liste publique, loots réservés aux connectés, édition admins + rôle `discord_role_raid`, import WCL par lien
   dès la v1, saisie manuelle des loots, annonce Discord à l'import, raids hors remise à zéro. **RCLootCouncil reporté**
   (pas d'export sous la main). Import rejoué contre la vraie API WCL sur un rapport Forever public (`dQmnBzMhCqTFX3vg`,
-  donjons seulement → « Aucun combat de raid ») ; **aucun rapport Quartz testé** : ids des boss de raid Forever supposés
-  = Classic, à confirmer au 1ᵉʳ import. Au déploiement : renseigner `wcl_client_id` / `wcl_client_secret` (client WCL de
+  donjons seulement → « Aucun combat de raid ») ; aucun rapport Quartz testé (ids des raids Forever
+  relevés en v1.19.2). Au déploiement : renseigner `wcl_client_id` / `wcl_client_secret` (client WCL de
   Gaël, déjà dans l'environnement cloud des sessions Claude comme secret réseau de `www.warcraftlogs.com`) et
   `discord_role_raid` (ID du rôle à demander à Gaël).
 - ✅ v1.18.0 (mergée le 27/11, PR #48) : classement des morts hors champs de bataille (affichées entre parenthèses) et récap Discord sans
@@ -617,8 +625,8 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
 11. Raids, suite (v1.19.0) : import RCLootCouncil (CSV/JSON collé, rattaché au raid de même instance et même jour
     avec marge autour de minuit, aperçu avant validation, pas de doublon joueur + horodatage + objet ; vérifier si
     RCLC exporte les noms d'instance / boss en français) ; liste automatique des rapports de la guilde quand l'API WCL
-    Forever répondra ; statistiques de présence (% des raids, par joueur via `proprietaires`) et de loots ; confirmer
-    les encounterIDs des raids Forever au premier vrai rapport.
+    Forever répondra ; statistiques de présence (% des raids, par joueur via `proprietaires`) et de loots ; noms français
+    des raids et boss de Forever quand une source les donnera (Wowhead, journal Blizzard).
 12. Idées en attente : maquette
     artefact pour présenter le projet à la guilde ; autres statistiques de l'API (victimes, quêtes,
     donjons/boss, `experience` pour un niveau décimal) ; métiers : alerte quand une recette rare

@@ -1280,10 +1280,20 @@ def recap():
 # 12/12/2026) → (instance, nom affiché). WCL préfixe parfois l'id (150663, 201084, 251118 : Season of
 # Discovery, Fresh…) : on se ramène à l'id de base (id % 10000). Un boss inconnu (contenu propre à Forever)
 # est rangé dans « Instance inconnue » ; l'instance choisie ensuite par un officier est retenue (boss_connus).
-INSTANCES = ["Cœur du Magma", "Repaire d'Onyxia", "Repaire de l'Aile noire", "Zul'Gurub",
+INSTANCES = ["Barrow Deeps", "Hyjal Summit", "Cœur du Magma", "Repaire d'Onyxia", "Repaire de l'Aile noire", "Zul'Gurub",
              "Ruines d'Ahn'Qiraj", "Temple d'Ahn'Qiraj", "Naxxramas"]
 INSTANCE_INCONNUE = "Instance inconnue"
 _BOSS = {
+    # Raids propres à Forever (zones WCL 3003 et 3002, ids vérifiés le 12/12) : noms anglais de Warcraft Logs,
+    # faute de traduction connue (journal Blizzard de Forever vide).
+    "Barrow Deeps": {3491: "Chillhowl", 3484: "Amethrax", 3489: "Khalith the Dreadspinner", 3483: "Well of Sorrow",
+                     3486: "Elder Tangleclaw", 3485: "Ravus and Darlissa", 3487: "Del'lynar Songwood",
+                     3490: "Sonya Darkhollow"},
+    "Hyjal Summit": {3337: "Bandalar, Summit Guardian", 3344: "Ancient of Decay", 3338: "Old Gloomlurker",
+                     3345: "Gharalis the Abyssal", 3346: "Kathris the Haunted", 3341: "Anara Chillwind",
+                     3342: "Elder Minderel", 3343: "Tracker Stillwind", 3339: "Time-Lost Battalion",
+                     3340: "Sylvestris Dusksong", 3347: "Council of Thorns", 3348: "Nythus the Dreambound",
+                     3349: "The Wild King"},
     "Cœur du Magma": {663: "Lucifron", 664: "Magmadar", 665: "Gehennas", 666: "Garr", 667: "Shazzrah",
                       668: "Baron Geddon", 669: "Messager de Sulfuron", 670: "Golemagg l'Incinérateur",
                       671: "Chambellan Executus", 672: "Ragnaros"},
@@ -1360,7 +1370,7 @@ def wcl_requete(requete, variables):
 
 
 REQUETE_RAPPORT = """query($code: String!) { reportData { report(code: $code) {
-  title startTime endTime
+  title startTime endTime zone { id name }
   masterData { actors(type: "Player") { id name subType } }
   fights(killType: Encounters) { id encounterID name kill size startTime endTime friendlyPlayers } } } }"""
 
@@ -1373,7 +1383,9 @@ def lire_rapport(code):
 def analyser_rapport(rapport, connus):
     """Rapport WCL → raids, un par instance : {instance, date, fin, boss: [...], participants: {nom: {classe,
     boss}}}. Seuls les combats de boss à TAILLE_RAID joueurs ou plus comptent ; un boss = victoire (heure,
-    durée, n° du combat) ou dernier essai, et le nombre de wipes."""
+    durée, n° du combat) ou dernier essai, et le nombre de wipes. Boss inconnu du site : zone du rapport
+    (renseignée par WCL pour les raids de Forever, nulle pour les donjons), sinon INSTANCE_INCONNUE."""
+    zone = (rapport.get("zone") or {}).get("name") or INSTANCE_INCONNUE
     debut_ms = rapport.get("startTime") or 0
     acteurs = {a["id"]: a for a in (rapport.get("masterData") or {}).get("actors") or []}
     instants = lambda ms: depuis_epoch((debut_ms + (ms or 0)) / 1000)
@@ -1383,7 +1395,7 @@ def analyser_rapport(rapport, connus):
         if not f.get("encounterID") or (f.get("size") or len(joueurs_)) < TAILLE_RAID:
             continue
         instance, nom = boss_de(f["encounterID"], connus)
-        g = groupes.setdefault(instance or INSTANCE_INCONNUE, {"boss": {}, "participants": {}, "debut": None, "fin": None})
+        g = groupes.setdefault(instance or zone, {"boss": {}, "participants": {}, "debut": None, "fin": None})
         nom = nom or f.get("name") or f"Boss {f['encounterID']}"
         b = g["boss"].setdefault(nom, {"nom": nom, "encounter": f["encounterID"], "tue": False, "wipes": 0,
                                         "heure": None, "duree": None, "combat": None})
