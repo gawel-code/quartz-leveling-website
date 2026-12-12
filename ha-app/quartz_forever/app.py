@@ -200,7 +200,12 @@ def init_db():
         CREATE TABLE IF NOT EXISTS objets(
             id INTEGER PRIMARY KEY, nom TEXT, qualite TEXT, icone INTEGER, icone_url TEXT);
         CREATE TABLE IF NOT EXISTS boss_connus(encounter INTEGER PRIMARY KEY, instance TEXT, nom TEXT);
-        """)  # v1.19.0 : raids (Warcraft Logs + saisie), loots, fiches d'objets en cache, boss appris
+        CREATE TABLE IF NOT EXISTS loots_addon(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, objet INTEGER, qualite INTEGER, receveur TEXT,
+            instance_id INTEGER, instance TEXT, encounter INTEGER, boss TEXT, date_boss TEXT, envoye_par TEXT,
+            recu_le TEXT, loot INTEGER);
+        """)  # v1.19.0 : raids (Warcraft Logs + saisie), loots, fiches d'objets en cache, boss appris ;
+        # v1.20.0 : loots notés par l'addon (loot = id dans loots une fois rattaché à un raid, NULL en attente)
         colonnes = {c[1] for c in con.execute("PRAGMA table_info(personnages)")}
         if "rang" not in colonnes:
             con.execute("ALTER TABLE personnages ADD COLUMN rang INTEGER")  # v1.10.0 : n° lu dans le roster
@@ -1449,6 +1454,8 @@ def importer_rapport(code, auteur):
             crees.append(rid)
     for rid in crees:
         annoncer_raid(rid)
+    if crees:
+        ranger_loots_addon()
     return crees, None if crees else "Ce rapport a déjà été importé."
 
 
@@ -1553,6 +1560,7 @@ def loots_raid(con, rid, icones=None):
     for l in con.execute("""SELECT l.*, o.nom, o.qualite, o.icone FROM loots l LEFT JOIN objets o ON o.id = l.objet
                             WHERE l.raid=? ORDER BY l.id""", (rid,)):
         res.append({"id": l["id"], "boss": l["boss"], "receveur": l["receveur"], "reponse": REPONSES.get(l["reponse"], ""),
+                    "cle_reponse": l["reponse"] or "", "addon": (l["saisi_par"] or "").startswith("addon"),
                     "note": l["note"], "objet": objet_affiche({"id": l["objet"], "nom": l["nom"], "qualite": l["qualite"],
                                                                "icone": l["icone"]}, icones)})
     return res
@@ -1603,6 +1611,141 @@ def raids_perso(con, nom, avec_loots):
                           "reponse": REPONSES.get(l["reponse"], ""), "objet": objet_affiche(
                               {"id": l["objet"], "nom": l["nom"], "qualite": l["qualite"], "icone": l["icone"]}, icones)})
     return {"nombre": len(ids), "derniers": [resume_raid(con, i) for i in ids[:5]], "loots": loots}
+
+
+# Loots notés par l'addon (addon ≥ 1.4.0, table GuildExportLoots) : une ligne par objet reçu en raid,
+# "horodatage;id objet;qualité;receveur;id instance;instance;id boss;boss;horodatage du boss".
+# Chaque membre qui a l'addon voit tous les loots du groupe : doublons écartés à FENETRE_DOUBLON près.
+QUALITE_MIN_ADDON = 3   # rare et au-dessus
+FENETRE_DOUBLON = 300   # s
+DELAI_BOSS = 900        # s : loot reçu dans les 15 min qui suivent la victoire → loot du boss, sinon trash
+
+
+def analyser_loots(texte):
+    bloc = re.search(r"GuildExportLoots\s*=\s*\{(.*?)\}", texte or "", re.S)
+    entier = lambda x: int(x) if re.fullmatch(r"-?\d+", x or "") else None
+    res = []
+    for ligne in re.findall(r'"([^"]*)"', bloc.group(1)) if bloc else []:
+        m = ligne.split(";")
+        if len(m) != 9 or not (m[0].isdigit() and m[1].isdigit()) or not nom_libre(m[3]):
+            continue
+        ts, objet, qualite, receveur, inst_id, inst, enc, boss, ts_boss = m
+        res.append({"date": depuis_epoch(int(ts)), "objet": int(objet), "qualite": entier(qualite),
+                    "receveur": nom_libre(receveur), "instance_id": entier(inst_id), "instance": nom_libre(inst, 60),
+                    "encounter": entier(enc) or None, "boss": nom_libre(boss, 60) or None,
+                    "date_boss": depuis_epoch(int(ts_boss)) if entier(ts_boss) else None})
+    return res
+
+
+def meme_personnage(a, b):
+    """« Gawel » et « Gawel Zugzug » : même personnage (un membre a pu ne noter que le prénom)."""
+    a, b = a.casefold(), b.casefold()
+    return a == b or ((" " not in a or " " not in b) and a.split(" ")[0] == b.split(" ")[0])
+
+
+def enregistrer_loots_addon(con, loots, pseudo):
+    """Nouveaux loots de l'addon (hors doublons et qualité < QUALITE_MIN_ADDON) → nombre ajouté."""
+    n = 0
+    for l in loots:
+        if l["qualite"] is not None and 0 <= l["qualite"] < QUALITE_MIN_ADDON:
+            continue
+        proches = con.execute("""SELECT receveur FROM loots_addon WHERE objet=?
+                                 AND ABS(strftime('%s', date) - strftime('%s', ?)) <= ?""",
+                              (l["objet"], l["date"], FENETRE_DOUBLON)).fetchall()
+        if any(meme_personnage(p[0], l["receveur"]) for p in proches):
+            continue
+        con.execute("""INSERT INTO loots_addon(date, objet, qualite, receveur, instance_id, instance, encounter, boss,
+                       date_boss, envoye_par, recu_le) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                    (l["date"], l["objet"], l["qualite"], l["receveur"], l["instance_id"], l["instance"], l["encounter"],
+                     l["boss"], l["date_boss"], pseudo, maintenant()))
+        n += 1
+    return n
+
+
+def fenetre_raid(r):
+    """Période où un loot appartient au raid : début − 1 h → fin + 2 h. Sans fin : 8 h après le début, ou
+    jusqu'au lendemain 6 h pour un raid saisi avec une date sans heure."""
+    debut = datetime.datetime.fromisoformat(r["date"])
+    if r["fin"]:
+        fin = datetime.datetime.fromisoformat(r["fin"])
+    else:
+        fin = debut + datetime.timedelta(hours=30 if debut.time() == datetime.time(0) else 8)
+    return debut - datetime.timedelta(hours=1), fin + datetime.timedelta(hours=2)
+
+
+def nom_receveur(con, rid, nom, persos):
+    """Nom complet du receveur : tel quel s'il est connu, sinon prénom unique parmi les participants du raid
+    puis parmi les personnages (le chat du jeu peut ne donner que le prénom)."""
+    participants = [r[0] for r in con.execute("SELECT nom FROM raid_participants WHERE raid=?", (rid,))]
+    if nom in participants or nom in persos or " " in nom:
+        return nom
+    for liste in (participants, persos):
+        m = [n for n in liste if n.split(" ")[0].lower() == nom.lower()]
+        if len(m) == 1:
+            return m[0]
+    return nom
+
+
+def raid_du_loot(l, raids, instance):
+    """Raid d'un loot de l'addon : instance du boss (si connue) puis nom d'instance du client parmi les raids
+    dont la fenêtre contient l'heure du loot ; sinon le seul candidat, ou celui en cours à cette heure."""
+    quand = datetime.datetime.fromisoformat(l["date"])
+    candidats = [r for r in raids if r["fenetre"][0] <= quand <= r["fenetre"][1]]
+    for critere in (instance, l["instance"]):
+        if critere:
+            choix = [r for r in candidats if normaliser(r["instance"]) == normaliser(critere)]
+            if choix:
+                return choix[0]
+    if instance and candidats:
+        return None  # boss d'une autre instance que les raids de ce créneau
+    if len(candidats) == 1:
+        return candidats[0]
+    en_cours = [r for r in candidats if r["fenetre"][0] + datetime.timedelta(hours=1) <= quand <= r["fenetre"][1] - datetime.timedelta(hours=2)]
+    return en_cours[0] if len(en_cours) == 1 else None
+
+
+def rattacher_loots(con):
+    """Range les loots de l'addon en attente dans leur raid (table loots, réponse vide) ; un loot déjà saisi à
+    la main (même objet, même receveur) n'est pas doublé. Renvoie les ids d'objets ajoutés (fiches à lire)."""
+    attente = con.execute("SELECT * FROM loots_addon WHERE loot IS NULL ORDER BY date").fetchall()
+    if not attente:
+        return []
+    raids = [{**dict(r), "fenetre": fenetre_raid(r)} for r in con.execute("SELECT * FROM raids WHERE date IS NOT NULL")]
+    connus, persos = boss_appris(con), [r[0] for r in con.execute("SELECT nom FROM personnages")]
+    objets = []
+    for l in attente:
+        instance = boss_de(l["encounter"], connus)[0] if l["encounter"] else None
+        r = raid_du_loot(l, raids, instance)
+        if r is None:
+            continue
+        boss = None
+        if l["encounter"] and l["date_boss"] and (datetime.datetime.fromisoformat(l["date"])
+                                                  - datetime.datetime.fromisoformat(l["date_boss"])).total_seconds() <= DELAI_BOSS:
+            b = con.execute("SELECT nom FROM raid_boss WHERE raid=? AND encounter=?", (r["id"], l["encounter"])).fetchone()
+            boss = b["nom"] if b else (boss_de(l["encounter"], connus)[1] or l["boss"])
+        receveur = nom_receveur(con, r["id"], l["receveur"], persos)
+        deja = con.execute("SELECT id FROM loots WHERE raid=? AND objet=? AND receveur=?", (r["id"], l["objet"], receveur)).fetchone()
+        if deja:
+            loot = deja["id"]
+        else:
+            loot = con.execute("""INSERT INTO loots(raid, objet, boss, receveur, reponse, note, saisi_par, date)
+                                  VALUES(?,?,?,?,?,?,?,?)""", (r["id"], l["objet"], boss or TRASH, receveur, "", "",
+                                                               f"addon ({l['envoye_par']})", l["date"])).lastrowid
+            objets.append(l["objet"])
+        con.execute("UPDATE loots_addon SET loot=? WHERE id=?", (loot, l["id"]))
+    return objets
+
+
+def ranger_loots_addon(texte=None, pseudo=None):
+    """Enregistre les loots d'un fichier de l'addon (s'il y en a), range ceux en attente, lit les fiches des
+    nouveaux objets. Renvoie le nombre de loots nouveaux du fichier."""
+    loots = analyser_loots(texte) if texte else []
+    with db() as con:
+        n = enregistrer_loots_addon(con, loots, pseudo) if loots else 0
+        objets = rattacher_loots(con)
+    for o in dict.fromkeys(objets):
+        lire_objet(o)
+    return n
 
 
 def peut_editer_raids():
@@ -1887,6 +2030,7 @@ border:1px solid color-mix(in srgb,var(--c) 35%,transparent);border-radius:999px
 .recette{position:relative}
 .bloc form.suppr{position:absolute;top:10px;right:10px}
 .artisan form{margin:0}.artisan .retirer{width:18px;height:18px;font-size:.75rem;border-radius:6px}
+.recette .reponse-loot{display:inline-block;margin:0 0 0 6px;vertical-align:middle}.recette .reponse-loot select{width:auto;min-width:0;padding:2px 24px 2px 8px;font-size:.8rem;height:auto}
 .bloc form.ajout-boss input[name=nom]{flex:1 1 220px;min-width:0}
 .case{display:inline-flex;align-items:center;gap:6px;font-size:.88rem;color:var(--doux)}
 .bloc .case label{display:inline;font-weight:500}
@@ -2577,7 +2721,8 @@ def route_envoyer():
     n = integrer(persos, pseudo, analyser_dates(texte), analyser_rangs(texte))
     with db() as con:
         associer(con, pseudo, analyser_mes_persos(texte), "addon")
-    return jsonify(ok=True, personnages=len(persos), nouveautes=n)
+    loots = ranger_loots_addon(texte, pseudo)
+    return jsonify(ok=True, personnages=len(persos), nouveautes=n, loots=loots)
 
 
 @app.route("/contribuer", methods=["GET", "POST"])
@@ -2598,8 +2743,10 @@ def route_contribuer():
     n = integrer(persos, pseudo, analyser_dates(texte), analyser_rangs(texte))
     with db() as con:
         associer(con, pseudo, analyser_mes_persos(texte), "addon")
+    loots = ranger_loots_addon(texte, pseudo)
     return formulaire(classe="ok", pseudo=connecte,
-                      message=f"Merci {pseudo} ! {len(persos)} personnages lus, {n} mises à jour.")
+                      message=f"Merci {pseudo} ! {len(persos)} personnages lus, {n} mises à jour"
+                              + (f", {loots} loot{'s' if loots > 1 else ''} de raid." if loots else "."))
 
 
 # ---------- Connexion Discord ----------
@@ -2875,7 +3022,10 @@ RAIDS_PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <label>Note<input name="note" maxlength="200"></label>
 <div><button type="submit">Créer</button></div></form></div>
 <datalist id="instances">{% for i in instances %}<option value="{{ i }}">{% endfor %}</datalist>
-</section>{% endif %}
+</section>
+{% if attente %}<p class="carte bloc">📦 {{ attente }} loot{{ "s" if attente > 1 }} noté{{ "s" if attente > 1 }} en jeu par l'addon
+attend{{ "ent" if attente > 1 }} un raid : {{ "ils y entreront" if attente > 1 else "il y entrera" }} dès qu'un raid de la même soirée sera importé ou créé.</p>{% endif %}
+{% endif %}
 <section class="carte bloc">
 <div class="bloc-tete"><h2>Raids de la guilde <small>{{ raids|length }} raid{{ "s" if raids|length > 1 }}</small></h2></div>
 {% if raids %}<div class="table-wrap"><table><thead><tr><th>Date</th><th>Instance</th><th>Boss tués</th><th>Participants</th><th>Log</th></tr></thead><tbody>
@@ -2939,7 +3089,10 @@ RAID_PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 {% if connecte %}
 {% for nom, liste in loots %}<div class="sec"><h3 class="r-sous">{{ nom }}</h3><div class="recettes">
 {% for l in liste %}<div class="recette">{{ icone_recette(l.objet) }}<div class="r-corps"><span>{{ lien_recette(l.objet) }}</span>
-<span class="r-sous">→ <b>{{ l.receveur }}</b>{% if l.reponse %} · {{ l.reponse }}{% endif %}{% if l.note %} · {{ l.note }}{% endif %}</span>
+<span class="r-sous">→ <b>{{ l.receveur }}</b>{% if editeur %}
+<form method="post" class="reponse-loot"><input type="hidden" name="action" value="reponse_loot"><input type="hidden" name="loot" value="{{ l.id }}">
+<select name="reponse" aria-label="Réponse" onchange="this.form.submit()"><option value="">— réponse —</option>{% for k, v in reponses.items() %}<option value="{{ k }}"{% if k == l.cle_reponse %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+<noscript><button class="sec">OK</button></noscript></form>{% elif l.reponse %} · {{ l.reponse }}{% endif %}{% if l.note %} · {{ l.note }}{% endif %}{% if l.addon %} · <small title="Noté en jeu par l'addon Quartz Guild Exporter">addon</small>{% endif %}</span>
 {% if editeur %}<form method="post" class="ligne-form suppr"><input type="hidden" name="action" value="supprimer_loot"><input type="hidden" name="loot" value="{{ l.id }}">
 <button class="sec retirer" title="Supprimer ce loot" aria-label="Supprimer ce loot">×</button></form>{% endif %}</div></div>
 {% endfor %}</div></div>{% else %}<div class="vide-etat">Aucun loot enregistré.</div>{% endfor %}
@@ -2976,7 +3129,8 @@ RAID_PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 def page_raids(**kw):
     with db() as con:
         raids = liste_raids(con)
-    return render_template_string(RAIDS_PAGE, guilde=NOM_GUILDE, titre="Raids", raids=raids, date_courte=date_courte,
+        attente = con.execute("SELECT COUNT(*) FROM loots_addon WHERE loot IS NULL").fetchone()[0]
+    return render_template_string(RAIDS_PAGE, guilde=NOM_GUILDE, titre="Raids", raids=raids, date_courte=date_courte, attente=attente,
                                   editeur=peut_editer_raids(), wcl=wcl_actif(), instances=INSTANCES,
                                   connecte=bool(DISCORD_SECRET and session.get("discord")), **kw)
 
@@ -3005,6 +3159,7 @@ def route_raids():
         with db() as con:
             rid = con.execute("INSERT INTO raids(date, instance, rapport, fin, note, cree_par, cree_le) VALUES(?,?,?,?,?,?,?)",
                               (date, instance, None, None, nom_libre(request.form.get("note"), 200), auteur, maintenant())).lastrowid
+        ranger_loots_addon()
         return redirect(f"raids/{rid}")
     abort(400)
 
@@ -3061,6 +3216,10 @@ def modifier_raid(con, rid, action, form, auteur):
             lire_objet(l[1])
         con.executemany("INSERT INTO loots(raid, objet, boss, receveur, reponse, note, saisi_par, date) VALUES(?,?,?,?,?,?,?,?)", a_ajouter)
         return f"{len(a_ajouter)} loot{'s' if len(a_ajouter) > 1 else ''} enregistré{'s' if len(a_ajouter) > 1 else ''}.", "ok"
+    if action == "reponse_loot":
+        reponse = form.get("reponse", "")
+        con.execute("UPDATE loots SET reponse=? WHERE raid=? AND id=?", (reponse if reponse in REPONSES else "", rid, form.get("loot", "")))
+        return "Réponse enregistrée.", "ok"
     if action == "supprimer_loot":
         con.execute("DELETE FROM loots WHERE raid=? AND id=?", (rid, form.get("loot", "")))
         return "Loot supprimé.", "ok"
@@ -3088,6 +3247,9 @@ def route_raid(rid):
             if message == "supprime":
                 con.commit()
                 return redirect("../raids")
+            if request.form.get("action") == "modifier" and classe == "ok":
+                con.commit()
+                ranger_loots_addon()  # date ou instance changée : des loots en attente peuvent y entrer
         connecte = bool(DISCORD_SECRET and session.get("discord"))
         d = detail_raid(con, rid, connecte)
         noms_persos = [r[0] for r in con.execute("SELECT nom FROM personnages ORDER BY nom")]
@@ -3122,6 +3284,7 @@ def route_export():
             "raid_participants": [dict(r) for r in con.execute("SELECT * FROM raid_participants ORDER BY raid, nom")],
             "loots": [dict(r) for r in con.execute("SELECT * FROM loots ORDER BY raid, id")],
             "boss_connus": [dict(r) for r in con.execute("SELECT * FROM boss_connus ORDER BY encounter")],
+            "loots_addon": [dict(r) for r in con.execute("SELECT * FROM loots_addon ORDER BY date, id")],
         }
     return app.response_class(
         json.dumps(donnees, ensure_ascii=False, indent=2), mimetype="application/json",

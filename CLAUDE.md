@@ -49,6 +49,9 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `["Nom"] = "Nom;Race;Classe;Niveau"`. Dates de niveau (v1.3.0) dans la table
   `GuildExportNiveaux` : `["Nom"] = "10@horodatage,11@horodatage"` (`analyser_dates()`). Rangs
   (addon 1.3.0) dans `GuildExportRangs` : `["Nom"] = "3"` (`analyser_rangs()`, 0 = maître de guilde).
+  Loots de raid (addon 1.4.0) dans `GuildExportLoots` : **tableau** Lua de lignes texte (`"…", -- [1]`, jamais
+  `["x"] = "…"`, donc ignoré par `analyser_export()`), `"horodatage;id objet;qualité;receveur;id instance;instance;id
+  boss;boss;horodatage du boss"` (`analyser_loots()`).
   **Noms de famille** (vu en jeu le 5/11) : sur Forever, un perso s'appelle « Prénom Nom »
   (« Gawel Zugzug », « Wagyu Steak ») ; les noms contiennent donc des **espaces** (OK pour les
   expressions du serveur, `[^"]+`). La liste de guilde donne le nom complet, `UnitName()` seulement
@@ -88,7 +91,7 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   (UNIQUE palier+nom → une annonce ne part jamais deux fois), `envois`, `comptes`
   (connexion Discord, voir plus bas), `proprietaires` (personnage → joueur, v1.6.0), `inactifs`
   (v1.8.0), `rangs` (référentiel des noms de rangs, v1.10.0), `morts` (v1.14.0), `metiers`, `recettes_connues`, `recettes`, `reglages` (v1.16.0),
-  `raids`, `raid_boss`, `raid_participants`, `loots`, `objets`, `boss_connus` (v1.19.0). `personnages.rang` (n° de rang,
+  `raids`, `raid_boss`, `raid_participants`, `loots`, `objets`, `boss_connus` (v1.19.0), `loots_addon` (v1.20.0). `personnages.rang` (n° de rang,
   v1.10.0), `personnages.specialisation` / `talents` (v1.15.0) : les `INSERT` dans `personnages` nomment leurs colonnes (ne plus écrire `VALUES(?,?,?,?,?)`).
 - Fusion : on garde toujours le **niveau le plus haut** ; une race connue n'est
   jamais écrasée par « ? ».
@@ -328,6 +331,25 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `QUALITES_WOWHEAD` ; nom non traduit entre crochets, « [Barrow Bastion] », crochets retirés ; id inconnu → 404).
   Affichage `objet_affiche()` : titre « [Nom] » (sinon « [Objet n° …] ») à la couleur de la qualité.
   `completer_objets()` relit à l'affichage d'un raid les objets du cache restés sans nom.
+  Loots de l'addon (v1.20.0, addon ≥ 1.4.0, demandé par Gaël le 13/12 : loots pas gérés par RCLootCouncil ; le
+  journal `/rc log` envoyé par Gaël ne contient pas les attributions) : l'addon lit `CHAT_MSG_LOOT` en instance
+  `raid` (motifs tirés de `LOOT_ITEM*`, langue du client), qualité ≥ 3 (couleur du lien), receveur en « Prénom Nom »
+  (GUID / membre du raid / prénom unique), dernier `ENCOUNTER_END` réussi de l'instance. Serveur : `analyser_loots()`
+  (9 champs, qualité -1 = inconnue), `enregistrer_loots_addon()` (`QUALITE_MIN_ADDON` = 3, doublon = même objet à
+  `FENETRE_DOUBLON` = 300 s près et `meme_personnage()` : « Gawel » = « Gawel Zugzug »), table `loots_addon(id, date,
+  objet, qualite, receveur, instance_id, instance, encounter, boss, date_boss, envoye_par, recu_le, loot)` (`loot` =
+  id dans `loots` une fois rangé, NULL en attente ; jamais remis à NULL : un loot supprimé par un officier ne revient
+  pas ; pas vidée par `reinitialiser()`, dans `/export.json`). `rattacher_loots()` : `fenetre_raid()` (début − 1 h →
+  fin + 2 h ; sans fin : début + 8 h, ou + 30 h pour une date sans heure), `raid_du_loot()` (instance du boss par
+  `boss_de()`, puis nom d'instance du client, comparés par `normaliser()` ; boss d'une autre instance → pas rangé ;
+  sinon seul candidat, ou seul raid en cours), boss si reçu ≤ `DELAI_BOSS` = 900 s après la victoire (nom de
+  `raid_boss`, sinon `BOSS`, sinon celui de l'addon) sinon `TRASH`, `nom_receveur()` (prénom unique parmi les
+  participants puis les persos), loot existant (même raid, objet, receveur) réutilisé, sinon `INSERT` avec
+  `reponse = ""` et `saisi_par = "addon (Pseudo)"`. `ranger_loots_addon(texte, pseudo)` (enregistre, range, puis
+  `lire_objet()` hors transaction) : appelée par `/envoyer`, `/contribuer` (réponse JSON `loots`, message), après
+  `importer_rapport()`, la création manuelle et l'action `modifier` d'un raid. Page du raid : sélecteur de réponse
+  par loot pour les éditeurs (action `reponse_loot`, `cle_reponse`), marque « addon » ; `/raids` : compteur des
+  loots en attente pour les éditeurs.
 - Fiche personnage (v1.12.0) : route `/perso/<path:nom>` (nom URL-encodé, espaces des noms de
   famille → `%20` via `|urlencode`), gabarit `FICHE` avec `<base href="../">` (liens relatifs de
   `ENTETE`/`STYLE`). `fiche(con, nom)` → None si inconnu **ou exclu** (404), sinon `perso`,
@@ -387,7 +409,12 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `external_hostname` = `ha.gawel.be`). Modifiable via `ha_manage_app(options=…)` en renvoyant
   **toute** la liste `additional_hosts`, puis redémarrage (le connecteur coupe ~1 min, normal).
 
-## État au 12 décembre 2026 (v1.19.2 déployée)
+## État au 13 décembre 2026 (v1.19.2 déployée, v1.20.0 et addon 1.4.0 en attente de merge)
+- ⏳ v1.20.0 + addon 1.4.0 : loots notés en jeu par l'addon (voir *Serveur*, Raids). Addon testé dans un faux
+  environnement WoW (Lua 5.1 via `lupa`, chaînes françaises `LOOT_ITEM*`) ; **pas testé en jeu** : arguments de
+  `CHAT_MSG_LOOT` / `ENCOUNTER_END` et 8ᵉ valeur de `GetInstanceInfo()` supposés identiques à Classic.
+  À déployer ensemble (un ancien serveur ignore `GuildExportLoots`, un ancien addon n'en a pas).
+- Options `wcl_client_id` / `wcl_client_secret` renseignées par Gaël (confirmé le 13/12) ; `discord_role_raid` non vérifiée.
 - ✅ v1.19.2 (mergée le 12/12, PR #54) : raids de Forever. Rapports d'exemple fournis par Gaël le 12/12 (`b2FQ6BPqMRLGjZXr` Barrow Deeps,
   `XK6vAzBt8Rhg39jr` Hyjal Summit, autres guildes) : boss inconnus de la table (ids ≠ Classic) → « Instance inconnue ».
   Ajout des deux raids à `_BOSS` / `INSTANCES` et repli sur la zone du rapport ; rejoué contre l'API WCL sur les deux
@@ -402,8 +429,7 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
 - ✅ v1.19.0 (mergée le 12/12, PR #50) : raids (voir *Serveur*). **Déployée et vérifiée le 12/12 vers 21 h 40**
   (`check_updates` + `update`) : pied « v1.19.0 », `/raids` en 200 (« Aucun raid enregistré »), lien « Raids » dans
   l'en-tête, accueil et fiche de Gawel Zugzug OK, démarrage sans erreur (tables créées par `init_db()`).
-  **Options `wcl_client_id` / `wcl_client_secret` / `discord_role_raid` encore vides** (import WCL désactivé, édition
-  réservée aux admins) : à renseigner par Gaël dans l'app HA. Décidé avec Gaël le 12/12 (questions /
+  Options WCL vides au déploiement, renseignées ensuite par Gaël (13/12). Décidé avec Gaël le 12/12 (questions /
   réponses) : liste publique, loots réservés aux connectés, édition admins + rôle `discord_role_raid`, import WCL par lien
   dès la v1, saisie manuelle des loots, annonce Discord à l'import, raids hors remise à zéro. **RCLootCouncil reporté**
   (pas d'export sous la main). Import rejoué contre la vraie API WCL sur un rapport Forever public (`dQmnBzMhCqTFX3vg`,
@@ -622,7 +648,8 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
    sinon clé en MP ou nouveau pseudo).
 9. Plus tard : sauvegarde nuitière de `/export.json` par Home Assistant.
 10. Plus tard : notification HA (en plus de Discord) quand un membre passe 60.
-11. Raids, suite (v1.19.0) : import RCLootCouncil (CSV/JSON collé, rattaché au raid de même instance et même jour
+11. Raids, suite (v1.19.0) : tester les loots de l'addon 1.4.0 au premier raid (receveur, boss, instance) ;
+    import RCLootCouncil (CSV/JSON collé, rattaché au raid de même instance et même jour
     avec marge autour de minuit, aperçu avant validation, pas de doublon joueur + horodatage + objet ; vérifier si
     RCLC exporte les noms d'instance / boss en français) ; liste automatique des rapports de la guilde quand l'API WCL
     Forever répondra ; statistiques de présence (% des raids, par joueur via `proprietaires`) et de loots ; noms français

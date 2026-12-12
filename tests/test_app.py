@@ -1783,3 +1783,78 @@ def test_nom_d_objet_lu_sur_wowhead_si_la_fiche_blizzard_manque(raids_client):
     # Objet resté sans nom : relu à l'affichage du raid dès que Wowhead le connaît
     etat["wowhead"][18814] = ("Bottes de puissance arcanique", 4)
     assert "[Bottes de puissance arcanique]" in c.get("/raids/1").text
+
+
+def fichier_loots(*lignes):
+    """Fichier de l'addon ≥ 1.4.0 : deux membres + table GuildExportLoots (tableau Lua de lignes texte)."""
+    return ('GuildExportDB = {\n["Gawel Zugzug"] = "Gawel Zugzug;Orc;Guerrier;60",\n'
+            '["Wagyu Steak"] = "Wagyu Steak;Troll;Prêtre;60",\n}\nGuildExportLoots = {\n'
+            + "".join(f'"{l}", -- [{i}]\n' for i, l in enumerate(lignes, 1)) + "}\n")
+
+
+def loot(minutes, objet, qualite, receveur, encounter=0, boss="", boss_min=None, jour=0):
+    ts = DEBUT // 1000 + jour * 86400 + minutes * 60
+    ts_boss = DEBUT // 1000 + boss_min * 60 if boss_min is not None else 0
+    return f"{ts};{objet};{qualite};{receveur};409;Cœur du Magma;{encounter};{boss};{ts_boss}"
+
+
+def test_analyser_loots_de_l_addon(client):
+    g = client.application.view_functions["index"].__globals__
+    texte = fichier_loots(loot(20, 19019, 4, "Gawel", 663, "Lucifron", 18), "1;2;3", loot(40, 18814, -1, "Wagyu Steak"))
+    l1, l2 = g["analyser_loots"](texte)
+    assert l1 == {"date": "2026-12-10T20:20:00", "objet": 19019, "qualite": 4, "receveur": "Gawel", "instance_id": 409,
+                  "instance": "Cœur du Magma", "encounter": 663, "boss": "Lucifron", "date_boss": "2026-12-10T20:18:00"}
+    assert l2["qualite"] == -1 and l2["encounter"] is None and l2["date_boss"] is None
+    assert g["analyser_loots"]('GuildExportDB = {\n["A"] = "A;Orc;Guerrier;5",\n}') == []
+    assert g["analyser_export"](texte)[0][0] in ("Gawel Zugzug", "Wagyu Steak") and len(g["analyser_export"](texte)) == 2
+
+
+def test_loots_de_l_addon_ranges_dans_le_raid(raids_client):
+    c, connecter, etat = raids_client
+    etat["wowhead"][278992] = ("Barrow Bastion", 4)
+    texte = fichier_loots(
+        loot(20, 19019, 4, "Gawel", 663, "Lucifron", 18),     # 2 min après Lucifron → Lucifron, prénom complété
+        loot(40, 278992, 3, "Wagyu Steak", 663, "Lucifron", 18),  # 22 min après : trash
+        loot(41, 999, 2, "Wagyu Steak"),                      # vert : ignoré
+        loot(157, 18814, 4, "Wagyu", 1084, "Onyxia", 156),   # Onyxia → 2ᵉ raid du rapport
+        loot(20, 19019, 4, "Gawel Zugzug", jour=3))          # aucun raid ce jour-là : en attente
+    r = envoyer(c, texte)
+    assert r.status_code == 200 and r.json["loots"] == 4
+    connecter(ADMIN_ID)
+    assert "4 loots notés en jeu par l'addon" in c.get("/raids").text
+    c.post("/raids", data={"action": "importer", "lien": CODE})
+    loots = {l["objet"]: l for l in c.get("/export.json?token=tok").json["loots"]}
+    assert (loots[19019]["raid"], loots[19019]["boss"], loots[19019]["receveur"]) == (1, "Lucifron", "Gawel Zugzug")
+    assert (loots[278992]["raid"], loots[278992]["boss"], loots[278992]["receveur"]) == (1, "Trash", "Wagyu Steak")
+    assert (loots[18814]["raid"], loots[18814]["boss"], loots[18814]["receveur"]) == (2, "Onyxia", "Wagyu Steak")
+    assert loots[19019]["reponse"] == "" and loots[19019]["saisi_par"] == "addon (Gael)"
+    page = c.get("/raids/1").text
+    assert "[Barrow Bastion]" in page and "— réponse —" in page and ">addon<" in page
+    assert "1 loot noté en jeu" in c.get("/raids").text
+    # Même loot vu par un autre membre (30 s d'écart) : pas de doublon
+    decale = loot(20, 19019, 4, "Gawel Zugzug", 663, "Lucifron", 18).replace(str(DEBUT // 1000 + 1200), str(DEBUT // 1000 + 1230))
+    assert envoyer(c, fichier_loots(decale)).json["loots"] == 0
+    # Réponse choisie après coup
+    c.post("/raids/1", data={"action": "reponse_loot", "loot": str(loots[19019]["id"]), "reponse": "bis"})
+    assert [l["reponse"] for l in c.get("/export.json?token=tok").json["loots"] if l["objet"] == 19019] == ["bis"]
+    # Raid créé à la main le bon jour : le loot en attente y entre
+    c.post("/raids", data={"action": "creer", "date": "2026-12-13", "instance": "Cœur du Magma"})
+    export = c.get("/export.json?token=tok").json
+    assert [l["raid"] for l in export["loots"] if l["objet"] == 19019] == [1, 4]  # 3 = « Instance inconnue » du rapport
+    assert all(l["loot"] for l in export["loots_addon"]) and len(export["loots_addon"]) == 4
+    # Loot supprimé par un officier : il ne revient pas au prochain envoi
+    c.post("/raids/4", data={"action": "supprimer_loot", "loot": str(export["loots"][-1]["id"])})
+    envoyer(c, texte)
+    assert [l["raid"] for l in c.get("/export.json?token=tok").json["loots"] if l["objet"] == 19019] == [1]
+
+
+def test_loot_de_l_addon_deja_saisi_a_la_main(raids_client):
+    c, connecter, _ = raids_client
+    connecter(ADMIN_ID)
+    c.post("/raids", data={"action": "importer", "lien": CODE})
+    c.post("/raids/1", data={"action": "ajouter_loots", "objet": ["19019"], "boss": ["Lucifron"],
+                             "receveur": ["Gawel Zugzug"], "reponse": ["bis"], "note": [""]})
+    envoyer(c, fichier_loots(loot(20, 19019, 4, "Gawel Zugzug", 663, "Lucifron", 18)))
+    export = c.get("/export.json?token=tok").json
+    assert len(export["loots"]) == 1 and export["loots"][0]["reponse"] == "bis"
+    assert export["loots_addon"][0]["loot"] == export["loots"][0]["id"]
