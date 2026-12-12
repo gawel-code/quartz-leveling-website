@@ -5,7 +5,7 @@ Site public de progression de la guilde **Quartz Forever** (Horde, serveur PvE) 
 classement des membres, tableau d'honneur des paliers, classement des morts, fil d'activité, annonces Discord
 et, pour les membres connectés, les métiers et recettes connues de la guilde.
 
-**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.19.0
+**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.19.1
 
 ## Fonctionnement
 
@@ -79,7 +79,8 @@ WoW + addon GuildExport ──► GuildExport.lua (SavedVariables, écrit à la 
   **import d'un rapport Warcraft Logs** par son lien (combats de 10 joueurs ou plus, donjons ignorés ;
   annonce Discord « ⚔️ Cœur du Magma du 10/12/2026 : 9/10 boss tués, 38 participants »), ou raid créé à
   la main ; boss, participants (banc, retardataires) et loots s'ajoutent ou se retirent sur la page du
-  raid. Loot : lien Wowhead ou numéro de l'objet (nom français, qualité et icône lus sur l'API Blizzard),
+  raid. Loot : lien Wowhead ou numéro de l'objet (nom français, qualité et icône lus sur l'API Blizzard ; nom et
+  qualité sur Wowhead si la fiche Blizzard manque, cas des objets propres à Forever), affiché « [Nom] » à la couleur de sa qualité,
   boss ou « Trash », receveur, réponse (BiS, Upgrade, Offspec, Désenchant, Autre), note. Fiche
   personnage : bloc « Raids » (nombre, 5 derniers, loots reçus pour les membres connectés).
 - **Mules et banques** : dans `/admin`, un personnage peut être exclu de la progression (mule,
@@ -278,6 +279,7 @@ pytest -q
 
 | Version | Changements |
 |---|---|
+| 1.19.1 | Loots : objet affiché « [Nom] » à la couleur de sa qualité ; nom et qualité lus sur Wowhead quand la fiche Blizzard de l'objet manque (objets propres à Forever : icône présente, fiche en 404) ; objets restés sans nom relus à l'affichage du raid |
 | 1.19.0 | Raids : pages `/raids` et `/raids/<id>` (boss tués, wipes, participants par classe, loots par boss réservés aux membres connectés), import d'un rapport Warcraft Logs par son lien (un raid par instance, annonce Discord), création et saisie à la main (boss, participants, loots par lien Wowhead), bloc « Raids » sur la fiche ; options `wcl_client_id`, `wcl_client_secret`, `discord_role_raid` |
 | 1.18.0 | Classement des morts hors champs de bataille (affichées entre parenthèses, colonne gardée ; Vanndar plus compté deux fois) ; récap Discord sans le top 15 (figé) : seulement les progressions des 12 dernières heures, pas de message si personne n'a progressé ; `/recap` renvoie `envoye` |
 | 1.17.0 | Classement à niveau égal par ordre d'arrivée à ce niveau (accueil, place sur la fiche, récap Discord) : les 60 restent dans l'ordre où ils l'ont atteint ; icônes officielles des spés et des classes (lues une fois sur l'API, servies par le site) à la place des icônes dessinées en v1.15.0 |

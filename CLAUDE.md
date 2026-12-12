@@ -301,7 +301,7 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `raid_participants(raid, nom, classe, boss = nb de boss affrontés ou NULL si ajouté à la main, source wcl/manuel)`,
   `loots(id, raid, objet, boss, receveur, reponse ∈ REPONSES, note, saisi_par, date)`, `objets(id, nom, qualite, icone,
   icone_url)` (cache : `lire_objet()` = `/data/wow/item/{id}` + `/data/wow/media/item/{id}` via `bnet_static()`, icône
-  par `telecharger_icones()` ; sans API ou objet inconnu : « Objet n° … » en blanc), `boss_connus(encounter, instance,
+  par `telecharger_icones()`), `boss_connus(encounter, instance,
   nom)`. **Pas vidées par `reinitialiser()`**, dans `/export.json`.
   Warcraft Logs : `wcl_requete()` (jeton `client_credentials` sur `WCL_JETON` = www.warcraftlogs.com/oauth/token, gardé
   dans `_wcl`), `WCL_API` = **`classic.warcraftlogs.com/api/v2/client`** (vu le 12/12 : `forever.warcraftlogs.com/api/v2/client`
@@ -320,6 +320,11 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   Discord (`detail_raid(..., avec_loots)`, `raids_perso()`). Gabarits `RAIDS_PAGE`, `RAID_PAGE` (`<base href="../">`,
   macros `RECETTE` réutilisées pour les objets, `WOWHEAD_JS`) ; bloc `#raids` de la fiche ; lien « Raids » dans `ENTETE`.
   Saisie des loots : 5 lignes (`objet` = lien Wowhead `item=<id>` ou id, `id_objet()`), une ligne invalide annule tout.
+  Nom des objets (v1.19.1) : fiche Blizzard absente pour des objets propres à Forever (278992 en 404, icône en 200) →
+  `wowhead_objet()` = `nether.wowhead.com/forever/fr/tooltip/item/{id}?locale=2` (JSON `name`, `quality` 0–5 →
+  `QUALITES_WOWHEAD` ; nom non traduit entre crochets, « [Barrow Bastion] », crochets retirés ; id inconnu → 404).
+  Affichage `objet_affiche()` : titre « [Nom] » (sinon « [Objet n° …] ») à la couleur de la qualité.
+  `completer_objets()` relit à l'affichage d'un raid les objets du cache restés sans nom.
 - Fiche personnage (v1.12.0) : route `/perso/<path:nom>` (nom URL-encodé, espaces des noms de
   famille → `%20` via `|urlencode`), gabarit `FICHE` avec `<base href="../">` (liens relatifs de
   `ENTETE`/`STYLE`). `fiche(con, nom)` → None si inconnu **ou exclu** (404), sinon `perso`,
@@ -379,7 +384,11 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `external_hostname` = `ha.gawel.be`). Modifiable via `ha_manage_app(options=…)` en renvoyant
   **toute** la liste `additional_hosts`, puis redémarrage (le connecteur coupe ~1 min, normal).
 
-## État au 12 décembre 2026 (v1.19.0 déployée)
+## État au 12 décembre 2026 (v1.19.0 déployée, v1.19.1 en attente de merge)
+- ⏳ v1.19.1 : nom des loots. Vu par Gaël le 12/12 (1ᵉʳ loot saisi en prod) : « Objet n° 278992 » avec la bonne icône :
+  `/data/wow/item/278992` en 404 (espaces Forever avec ou sans version, classic1x, retail) alors que
+  `/data/wow/media/item/278992` répond ; 19019 a bien sa fiche. Repli `wowhead_objet()` (voir *Serveur*, Raids) ;
+  affichage « [Nom] » en couleur de qualité demandé par Gaël.
 - ✅ v1.19.0 (mergée le 12/12, PR #50) : raids (voir *Serveur*). **Déployée et vérifiée le 12/12 vers 21 h 40**
   (`check_updates` + `update`) : pied « v1.19.0 », `/raids` en 200 (« Aucun raid enregistré »), lien « Raids » dans
   l'en-tête, accueil et fiche de Gawel Zugzug OK, démarrage sans erreur (tables créées par `init_db()`).
