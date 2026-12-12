@@ -387,12 +387,12 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `external_hostname` = `ha.gawel.be`). Modifiable via `ha_manage_app(options=…)` en renvoyant
   **toute** la liste `additional_hosts`, puis redémarrage (le connecteur coupe ~1 min, normal).
 
-## État au 12 décembre 2026 (v1.19.1 déployée, v1.19.2 en attente de merge)
-- ⏳ v1.19.2 : raids de Forever. Rapports d'exemple fournis par Gaël le 12/12 (`b2FQ6BPqMRLGjZXr` Barrow Deeps,
+## État au 12 décembre 2026 (v1.19.2 déployée)
+- ✅ v1.19.2 (mergée le 12/12, PR #54) : raids de Forever. Rapports d'exemple fournis par Gaël le 12/12 (`b2FQ6BPqMRLGjZXr` Barrow Deeps,
   `XK6vAzBt8Rhg39jr` Hyjal Summit, autres guildes) : boss inconnus de la table (ids ≠ Classic) → « Instance inconnue ».
   Ajout des deux raids à `_BOSS` / `INSTANCES` et repli sur la zone du rapport ; rejoué contre l'API WCL sur les deux
-  rapports (5 boss Barrow Deeps, 11 Hyjal dont Council of Thorns non tué, 21 wipes). Raid saisi à la main en prod sous
-  « The Barrow Deeps » : à renommer « Barrow Deeps » pour avoir la liste des boss.
+  rapports (5 boss Barrow Deeps, 11 Hyjal dont Council of Thorns non tué, 21 wipes). **Déployée et vérifiée le 12/12 vers
+  23 h 57** : pied « v1.19.2 », démarrage sans erreur, raid n° 1 (saisi à la main) déjà renommé « Barrow Deeps » par Gaël.
 - ✅ v1.19.1 (mergée le 12/12, PR #52) : nom des loots. Vu par Gaël le 12/12 (1ᵉʳ loot saisi en prod) : « Objet n° 278992 » avec la bonne icône :
   `/data/wow/item/278992` en 404 (espaces Forever avec ou sans version, classic1x, retail) alors que
   `/data/wow/media/item/278992` répond ; 19019 a bien sa fiche. Repli `wowhead_objet()` (voir *Serveur*, Raids) ;
