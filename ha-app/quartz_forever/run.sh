@@ -14,6 +14,9 @@ export BNET_ESPACE="$(bashio::config 'bnet_espace')"
 export BNET_VERSION_STATIC="$(bashio::config 'bnet_version_static')"
 export BNET_ROYAUME="$(bashio::config 'bnet_royaume')"
 export BNET_GUILDE="$(bashio::config 'bnet_guilde')"
+export WCL_CLIENT_ID="$(bashio::config 'wcl_client_id')"
+export WCL_CLIENT_SECRET="$(bashio::config 'wcl_client_secret')"
+export DISCORD_ROLE_RAID="$(bashio::config 'discord_role_raid')"
 # v1.11.0 : la base et la clé de session vivent dans /config (/app_configs/<slug>/ côté hôte),
 # lisible depuis Terminal & SSH et incluse dans les sauvegardes : c'est ce qui permet de migrer
 # l'app vers un autre slug par simple copie. Déplacement unique depuis /data (anciennes versions).

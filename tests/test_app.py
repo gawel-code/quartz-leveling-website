@@ -1515,3 +1515,223 @@ def test_recap_seulement_les_progressions_sur_12_h(client, monkeypatch):
     assert "3 membres" in lignes[0] and "1 au niveau 60" in lignes[0]
     assert [l.split("**")[1] for l in lignes if l.startswith("`")] == ["Mok", "Kro"]  # Aragh, figé, absent
     assert "30 → 33" in bruts[0] and "Aragh" not in bruts[0]
+
+
+# ---------- Raids (v1.19.0) ----------
+ROLE_RAID = "777"
+CODE = "AbCdEfGh12345678"
+DEBUT = int(datetime.datetime(2026, 12, 10, 20, 0).timestamp() * 1000)
+
+
+def combat(id_, eid, nom, kill, debut_min, duree_min, joueurs, taille=None):
+    return {"id": id_, "encounterID": eid, "name": nom, "kill": kill, "size": taille or len(joueurs),
+            "startTime": debut_min * 60000, "endTime": (debut_min + duree_min) * 60000, "friendlyPlayers": joueurs}
+
+
+RAID40 = list(range(1, 13))  # 12 joueurs : au-dessus du seuil de 10
+RAPPORT = {
+    "title": "MC + Ony", "startTime": DEBUT, "endTime": DEBUT + 4 * 3600000,
+    "masterData": {"actors": [{"id": 1, "name": "Gawel Zugzug", "subType": "Warrior"},
+                              {"id": 2, "name": "Wagyu Steak", "subType": "Priest"}]
+                   + [{"id": i, "name": f"Membre {i}", "subType": "Mage"} for i in range(3, 13)]},
+    "fights": [
+        combat(1, 663, "Lucifron", False, 10, 2, RAID40),
+        combat(2, 663, "Lucifron", True, 15, 3, RAID40),
+        combat(3, 664, "Magmadar", True, 30, 4, RAID40[1:]),          # Gawel absent
+        combat(4, 150672, "Ragnaros", False, 90, 5, RAID40),           # id préfixé (Fresh) → 672
+        combat(5, 1084, "Onyxia", True, 150, 6, RAID40[:11]),
+        combat(6, 2775, "Death Speaker Jargba", True, 200, 2, [1, 2, 3, 4, 5]),  # donjon à 5 : ignoré
+        combat(7, 3400, "Nouveau Boss", True, 220, 3, RAID40, taille=20),        # boss propre à Forever
+    ]}
+
+
+def test_code_rapport_et_id_objet(client):
+    g = client.application.view_functions["index"].__globals__
+    assert g["code_rapport"](f"https://forever.warcraftlogs.com/reports/{CODE}#fight=3") == CODE
+    assert g["code_rapport"](CODE) == CODE
+    assert g["code_rapport"]("https://forever.warcraftlogs.com/reports/court") is None
+    assert g["id_objet"]("https://www.wowhead.com/forever/fr/item=19019/thunderfury") == 19019
+    assert g["id_objet"](" 18814 ") == 18814
+    assert g["id_objet"]("Thunderfury") is None
+
+
+def test_analyser_rapport(client):
+    g = client.application.view_functions["index"].__globals__
+    raids = g["analyser_rapport"](RAPPORT, {})
+    assert [r["instance"] for r in raids] == ["Cœur du Magma", "Repaire d'Onyxia", "Instance inconnue"]
+    mc = raids[0]
+    assert [(b["nom"], b["tue"], b["wipes"]) for b in mc["boss"]] == [
+        ("Lucifron", True, 1), ("Magmadar", True, 0), ("Ragnaros", False, 1)]
+    assert mc["boss"][0]["heure"] == "2026-12-10T20:15:00" and mc["boss"][0]["duree"] == 180 and mc["boss"][0]["combat"] == 2
+    assert mc["date"] == "2026-12-10T20:10:00" and mc["fin"] == "2026-12-10T21:35:00"
+    assert mc["participants"]["Gawel Zugzug"] == {"classe": "Guerrier", "boss": 2}
+    assert mc["participants"]["Wagyu Steak"]["boss"] == 3
+    assert len(raids[1]["participants"]) == 11
+    assert raids[2]["boss"][0]["nom"] == "Nouveau Boss"
+    # Boss appris : l'instance choisie par un officier est réutilisée
+    assert g["analyser_rapport"](RAPPORT, {3400: ("Crypte oubliée", "Nouveau Boss")})[2]["instance"] == "Crypte oubliée"
+
+
+@pytest.fixture
+def raids_client(discord_client, monkeypatch):
+    """Discord + Warcraft Logs simulés. Renvoie (client, connecter, état) ; état["rapports"] = {code: rapport}."""
+    c, connecter = discord_client
+    g = c.application.view_functions["index"].__globals__
+    for cle, val in {"WCL_ID": "wid", "WCL_SECRET": "wsecret", "DISCORD_ROLE_RAID": ROLE_RAID}.items():
+        monkeypatch.setitem(g, cle, val)
+    etat = {"rapports": {CODE: RAPPORT}, "requetes": 0, "objets": {19019: ("Lame-tonnerre", "LEGENDARY", 135349)}}
+    post_discord = g["requests"].post
+
+    def post(url, **kw):
+        if url == "https://www.warcraftlogs.com/oauth/token":
+            assert kw["auth"] == ("wid", "wsecret")
+            return Reponse({"access_token": "wt", "expires_in": 3600})
+        if url == "https://classic.warcraftlogs.com/api/v2/client":
+            assert kw["headers"]["Authorization"] == "Bearer wt"
+            etat["requetes"] += 1
+            rapport = etat["rapports"].get(kw["json"]["variables"]["code"])
+            return Reponse({"data": {"reportData": {"report": rapport}}})
+        return post_discord(url, **kw)
+    monkeypatch.setattr(g["requests"], "post", post)
+
+    def bnet_static(chemin, versions):
+        id_ = int(chemin.rsplit("/", 1)[1])
+        if id_ not in etat["objets"]:
+            return None
+        nom, qualite, icone = etat["objets"][id_]
+        return media(icone) if "/media/" in chemin else {"name": nom, "quality": {"type": qualite}}
+    monkeypatch.setitem(g, "bnet_static", bnet_static)
+    monkeypatch.setitem(g, "BNET_ID", "id")
+    monkeypatch.setitem(g, "BNET_SECRET", "s")
+    monkeypatch.setitem(g, "telecharger_icones", lambda icones: None)
+    return c, connecter, etat
+
+
+def test_raids_droits_d_edition(raids_client):
+    c, connecter, _ = raids_client
+    assert c.post("/raids", data={"action": "creer", "date": "2026-12-10", "instance": "Zul'Gurub"}).status_code == 403
+    connecter()  # membre sans le rôle raid
+    assert c.post("/raids", data={"action": "creer", "date": "2026-12-10", "instance": "Zul'Gurub"}).status_code == 403
+    assert "Importer un rapport" not in c.get("/raids").text
+    connecter("43", roles=(ROLE, ROLE_RAID))
+    r = c.post("/raids", data={"action": "creer", "date": "2026-12-10", "instance": "Zul'Gurub", "note": "Soirée ZG"})
+    assert r.status_code == 302 and r.location.endswith("raids/1")
+    page = c.get("/raids/1").text
+    assert "Zul&#39;Gurub" in page and "Soirée ZG" in page and "Modifier le raid" in page
+    c.get("/deconnexion")
+    assert "Modifier le raid" not in c.get("/raids/1").text
+    assert c.post("/raids/1", data={"action": "supprimer_raid"}).status_code == 403
+    assert c.get("/raids/2").status_code == 404
+
+
+def test_import_warcraft_logs(raids_client, monkeypatch):
+    c, connecter, etat = raids_client
+    lignes, bruts = capturer(monkeypatch, c)
+    connecter(ADMIN_ID)
+    r = c.post("/raids", data={"action": "importer", "lien": f"https://forever.warcraftlogs.com/reports/{CODE}"})
+    assert r.status_code == 200 and "3 raids importés" in r.text
+    assert len(bruts) == 3 and bruts[0].startswith("⚔️ **Cœur du Magma** du 10/12/2026 : 2/3 boss tués, 12 participants")
+    assert "http://localhost/raids/1" in bruts[0]
+    # Réimport : rien de nouveau, aucune annonce
+    r = c.post("/raids", data={"action": "importer", "lien": CODE})
+    assert r.status_code == 400 and "déjà été importé" in r.text and len(bruts) == 3
+    assert c.post("/raids", data={"action": "importer", "lien": "pas un lien"}).status_code == 400
+    # Liste et détail publics
+    c.get("/deconnexion")
+    liste = c.get("/raids").text
+    assert "Cœur du Magma" in liste and "2/3" in liste and f"https://forever.warcraftlogs.com/reports/{CODE}" in liste
+    page = c.get("/raids/1").text
+    assert "Lucifron" in page and "Ragnaros" in page and "Pas tué" in page
+    assert f"reports/{CODE}#fight=2" in page and "3 min 00 s" in page
+    assert "Gawel Zugzug" in page and "2/3" in page
+    assert "réservé aux membres connectés" in page
+    export = c.get("/export.json?token=tok").json
+    assert len(export["raids"]) == 3 and len(export["raid_participants"]) == 12 + 11 + 12
+
+
+def test_participants_et_lien_vers_la_fiche(raids_client):
+    c, connecter, _ = raids_client
+    envoyer(c, 'GuildExportDB = {\n["Gawel Zugzug"] = "Gawel Zugzug;Orc;Guerrier;60",\n}')
+    with c.application.view_functions["index"].__globals__["db"]() as con:
+        con.execute("INSERT INTO proprietaires VALUES('Gawel Zugzug', 'Gael', 'admin', 'x')")
+    connecter(ADMIN_ID)
+    c.post("/raids", data={"action": "importer", "lien": CODE})
+    page = c.get("/raids/1").text
+    assert 'href="perso/Gawel%20Zugzug"' in page and "@Gael" in page
+    assert 'href="perso/Wagyu%20Steak"' not in page  # pas dans la base : simple nom
+    c.post("/raids/1", data={"action": "retirer_participant", "nom": "Membre 3"})
+    r = c.post("/raids/1", data={"action": "ajouter_participants", "noms": "Banc Un, Banc Deux"})
+    assert "2 participants ajoutés" in r.text
+    noms = {p["nom"]: p for p in c.get("/export.json?token=tok").json["raid_participants"] if p["raid"] == 1}
+    assert "Membre 3" not in noms and noms["Banc Un"]["source"] == "manuel" and noms["Banc Un"]["boss"] is None
+    fiche = c.get("/perso/Gawel%20Zugzug").text
+    assert 'id="raids"' in fiche and "Cœur du Magma" in fiche
+
+
+def test_loots_saisis_et_reserves_aux_membres(raids_client):
+    c, connecter, _ = raids_client
+    envoyer(c, 'GuildExportDB = {\n["Gawel Zugzug"] = "Gawel Zugzug;Orc;Guerrier;60",\n}')
+    connecter(ADMIN_ID)
+    c.post("/raids", data={"action": "importer", "lien": CODE})
+    r = c.post("/raids/1", data={"action": "ajouter_loots",
+                                 "objet": ["https://www.wowhead.com/forever/fr/item=19019/x", "18814", "", "", ""],
+                                 "boss": ["Ragnaros", "Trash", "Lucifron", "Lucifron", "Lucifron"],
+                                 "receveur": ["Gawel Zugzug", "Wagyu Steak", "", "", ""],
+                                 "reponse": ["bis", "offspec", "bis", "bis", "bis"],
+                                 "note": ["Enfin !", "", "", "", ""]})
+    assert r.status_code == 200 and "2 loots enregistrés" in r.text
+    page = c.get("/raids/1").text
+    assert "Lame-tonnerre" in page and "#ff8000" in page and "wowhead.com/forever/fr/item=19019" in page
+    assert "Objet n° 18814" in page  # objet inconnu de l'API : numéro affiché
+    assert "Enfin !" in page and "BiS" in page
+    # Ligne incomplète : rien n'est enregistré
+    r = c.post("/raids/1", data={"action": "ajouter_loots", "objet": ["19019"], "boss": ["Lucifron"], "receveur": [""],
+                                 "reponse": ["bis"], "note": [""]})
+    assert r.status_code == 400 and len(c.get("/export.json?token=tok").json["loots"]) == 2
+    fiche = c.get("/perso/Gawel%20Zugzug").text
+    assert "Loots reçus" in fiche and "Lame-tonnerre" in fiche
+    c.get("/deconnexion")
+    assert "Lame-tonnerre" not in c.get("/raids/1").text
+    assert "Lame-tonnerre" not in c.get("/perso/Gawel%20Zugzug").text
+    connecter(ADMIN_ID)
+    loot = c.get("/export.json?token=tok").json["loots"][0]["id"]
+    c.post("/raids/1", data={"action": "supprimer_loot", "loot": str(loot)})
+    assert len(c.get("/export.json?token=tok").json["loots"]) == 1
+
+
+def test_instance_apprise_pour_un_boss_inconnu(raids_client):
+    c, connecter, etat = raids_client
+    connecter(ADMIN_ID)
+    c.post("/raids", data={"action": "importer", "lien": CODE})
+    page = c.get("/raids/3").text
+    assert "Instance inconnue" in page and "Boss inconnus du site (Nouveau Boss)" in page
+    c.post("/raids/3", data={"action": "modifier", "date": "2026-12-10T23:40", "instance": "Crypte oubliée", "note": ""})
+    autre = "ZyXwVuTs98765432"
+    etat["rapports"][autre] = {**RAPPORT, "fights": [combat(1, 3400, "Nouveau Boss", True, 10, 3, RAID40)]}
+    c.post("/raids", data={"action": "importer", "lien": autre})
+    raids = c.get("/export.json?token=tok").json["raids"]
+    assert [r["instance"] for r in raids if r["rapport"] == autre] == ["Crypte oubliée"]
+
+
+def test_raids_gardes_par_la_remise_a_zero_et_supprimables(raids_client):
+    c, connecter, _ = raids_client
+    connecter(ADMIN_ID)
+    c.post("/raids", data={"action": "importer", "lien": CODE})
+    c.post("/admin", data={"action": "reinitialiser"})
+    assert len(c.get("/export.json?token=tok").json["raids"]) == 3
+    r = c.post("/raids/1", data={"action": "supprimer_raid"})
+    assert r.status_code == 302
+    export = c.get("/export.json?token=tok").json
+    assert [x["id"] for x in export["raids"]] == [2, 3] and all(p["raid"] != 1 for p in export["raid_participants"])
+
+
+def test_import_sans_options_wcl(discord_client):
+    c, connecter = discord_client
+    connecter(ADMIN_ID)
+    assert "Import désactivé" in c.get("/raids").text
+    assert c.post("/raids", data={"action": "importer", "lien": CODE}).status_code == 400
+
+
+def test_lien_raids_dans_l_en_tete(client):
+    assert 'href="raids"' in client.get("/").text
+    assert client.get("/raids").status_code == 200 and "Aucun raid enregistré" in client.get("/raids").text

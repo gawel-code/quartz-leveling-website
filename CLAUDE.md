@@ -87,7 +87,8 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
 - Tables : `personnages`, `historique` (chaque montée de niveau), `exploits`
   (UNIQUE palier+nom → une annonce ne part jamais deux fois), `envois`, `comptes`
   (connexion Discord, voir plus bas), `proprietaires` (personnage → joueur, v1.6.0), `inactifs`
-  (v1.8.0), `rangs` (référentiel des noms de rangs, v1.10.0), `morts` (v1.14.0), `metiers`, `recettes_connues`, `recettes`, `reglages` (v1.16.0). `personnages.rang` (n° de rang,
+  (v1.8.0), `rangs` (référentiel des noms de rangs, v1.10.0), `morts` (v1.14.0), `metiers`, `recettes_connues`, `recettes`, `reglages` (v1.16.0),
+  `raids`, `raid_boss`, `raid_participants`, `loots`, `objets`, `boss_connus` (v1.19.0). `personnages.rang` (n° de rang,
   v1.10.0), `personnages.specialisation` / `talents` (v1.15.0) : les `INSERT` dans `personnages` nomment leurs colonnes (ne plus écrire `VALUES(?,?,?,?,?)`).
 - Fusion : on garde toujours le **niveau le plus haut** ; une race connue n'est
   jamais écrasée par « ? ».
@@ -294,6 +295,31 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   Accès : session Discord (`/metiers` → redirection vers discord.com, 404 si connexion désactivée ; bloc
   `#metiers` de la fiche absent sinon) ; lien « Métiers » dans `ENTETE` si connecté ; admin : action `metiers`.
   CSS : `[hidden]{display:none!important}` (sinon `.sec` / `.recette` l'emportent sur l'attribut `hidden`).
+- Raids (v1.19.0, conçus avec Gaël le 12/12 par questions/réponses) : un raid = **une instance** (date, instance,
+  rapport WCL facultatif, note). Tables `raids(id, date, instance, rapport, fin, note, cree_par, cree_le, UNIQUE(rapport,
+  instance))`, `raid_boss(raid, nom, encounter, tue, wipes, heure, duree s, combat = n° du combat WCL, PK(raid, nom))`,
+  `raid_participants(raid, nom, classe, boss = nb de boss affrontés ou NULL si ajouté à la main, source wcl/manuel)`,
+  `loots(id, raid, objet, boss, receveur, reponse ∈ REPONSES, note, saisi_par, date)`, `objets(id, nom, qualite, icone,
+  icone_url)` (cache : `lire_objet()` = `/data/wow/item/{id}` + `/data/wow/media/item/{id}` via `bnet_static()`, icône
+  par `telecharger_icones()` ; sans API ou objet inconnu : « Objet n° … » en blanc), `boss_connus(encounter, instance,
+  nom)`. **Pas vidées par `reinitialiser()`**, dans `/export.json`.
+  Warcraft Logs : `wcl_requete()` (jeton `client_credentials` sur `WCL_JETON` = www.warcraftlogs.com/oauth/token, gardé
+  dans `_wcl`), `WCL_API` = **`classic.warcraftlogs.com/api/v2/client`** (vu le 12/12 : `forever.warcraftlogs.com/api/v2/client`
+  → 404 HTML, `www…` aussi ; un rapport Forever se lit par son code sur l'endpoint Classic, `zone` null et `gameZone`
+  faux ; `guildData.guild("Quartz Forever", normal|pve|forever, EU)` → null : pas de liste auto). `REQUETE_RAPPORT` :
+  `masterData.actors(type: Player)` (`name` = « Prénom Nom » complet, `subType` anglais → `CLASSES_WCL`) + `fights(killType:
+  Encounters)` (`encounterID`, `kill`, `size`, temps relatifs en ms, `friendlyPlayers` = ids d'acteurs).
+  `analyser_rapport(rapport, connus)` : combats `size >= TAILLE_RAID` (10), instance par `boss_de()` = table `BOSS`
+  (ids Blizzard des raids de Classic vérifiés sur le `worldData` WCL le 12/12, noms FR en dur) puis id % 10000 si ≥ 100000
+  (WCL : 150663, 201084, 251118) puis `boss_connus` ; sinon `INSTANCE_INCONNUE`. Par boss : victoire (heure, durée,
+  combat) ou dernier essai, wipes = essais ratés. `importer_rapport()` : un raid par instance, (rapport, instance) déjà
+  importé ignoré, `annoncer_raid()` (un message Discord par raid créé, rien ensuite). `modifier_raid()` : actions de la
+  page ; changer l'instance d'un raid aux boss inconnus de `BOSS` les inscrit dans `boss_connus`.
+  Droits : `peut_editer_raids()` = admin ou `session["discord"]["raid"]` (rôle `DISCORD_ROLE_RAID`, lu dans
+  `route_retour_discord()` : **se reconnecter** après avoir reçu le rôle). Loots visibles seulement avec une session
+  Discord (`detail_raid(..., avec_loots)`, `raids_perso()`). Gabarits `RAIDS_PAGE`, `RAID_PAGE` (`<base href="../">`,
+  macros `RECETTE` réutilisées pour les objets, `WOWHEAD_JS`) ; bloc `#raids` de la fiche ; lien « Raids » dans `ENTETE`.
+  Saisie des loots : 5 lignes (`objet` = lien Wowhead `item=<id>` ou id, `id_objet()`), une ligne invalide annule tout.
 - Fiche personnage (v1.12.0) : route `/perso/<path:nom>` (nom URL-encodé, espaces des noms de
   famille → `%20` via `|urlencode`), gabarit `FICHE` avec `<base href="../">` (liens relatifs de
   `ENTETE`/`STYLE`). `fiche(con, nom)` → None si inconnu **ou exclu** (404), sinon `perso`,
@@ -312,7 +338,8 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `GUILDE_TOKEN`, `DISCORD_WEBHOOK`, `GUILDE_DB=/config/guilde.db`,
   `GUILDE_CLES=/config/cles.txt`, `GUILDE_EXPORT`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`,
   `DISCORD_SERVEUR_ID`, `DISCORD_ROLE_ID`, `DISCORD_ADMINS`, `BNET_CLIENT_ID`, `BNET_CLIENT_SECRET`,
-  `BNET_REGION` (`eu`), `BNET_ESPACE` (`classic1x`), `BNET_VERSION_STATIC` (vide), `BNET_ROYAUME`, `BNET_GUILDE`. Webhook vide = messages
+  `BNET_REGION` (`eu`), `BNET_ESPACE` (`classic1x`), `BNET_VERSION_STATIC` (vide), `BNET_ROYAUME`, `BNET_GUILDE`,
+  `WCL_CLIENT_ID`, `WCL_CLIENT_SECRET`, `DISCORD_ROLE_RAID` (v1.19.0 ; `WCL_API` surchargeable, non exposée). Webhook vide = messages
   seulement dans le journal (mode test).
 - Version (v1.4.3) : `VERSION` est lue dans `config.yaml` (copié dans l'image par le Dockerfile),
   affichée en pied de page (`PIED`) et ajoutée aux URL des images (`logo.png?v=…`,
@@ -352,7 +379,15 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `external_hostname` = `ha.gawel.be`). Modifiable via `ha_manage_app(options=…)` en renvoyant
   **toute** la liste `additional_hosts`, puis redémarrage (le connecteur coupe ~1 min, normal).
 
-## État au 27 novembre 2026 (v1.18.0 déployée)
+## État au 12 décembre 2026 (v1.18.0 déployée, v1.19.0 en attente de merge)
+- ⏳ v1.19.0 (branche `claude/quirky-archimedes-92zt14`) : raids (voir *Serveur*). Décidé avec Gaël le 12/12 (questions /
+  réponses) : liste publique, loots réservés aux connectés, édition admins + rôle `discord_role_raid`, import WCL par lien
+  dès la v1, saisie manuelle des loots, annonce Discord à l'import, raids hors remise à zéro. **RCLootCouncil reporté**
+  (pas d'export sous la main). Import rejoué contre la vraie API WCL sur un rapport Forever public (`dQmnBzMhCqTFX3vg`,
+  donjons seulement → « Aucun combat de raid ») ; **aucun rapport Quartz testé** : ids des boss de raid Forever supposés
+  = Classic, à confirmer au 1ᵉʳ import. Au déploiement : renseigner `wcl_client_id` / `wcl_client_secret` (client WCL de
+  Gaël, déjà dans l'environnement cloud des sessions Claude comme secret réseau de `www.warcraftlogs.com`) et
+  `discord_role_raid` (ID du rôle à demander à Gaël).
 - ✅ v1.18.0 (mergée le 27/11, PR #48) : classement des morts hors champs de bataille (affichées entre parenthèses) et récap Discord sans
   top 15 (seulement les progressions sur 12 h, rien si personne n'a progressé). Voir *Serveur* (Morts, Récap).
   Rejouée sur les statistiques réelles de l'API le 26/11 (3 persos avec des morts en BG). **Déployée et vérifiée
@@ -518,6 +553,15 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
 - Identifiants de test : variables `BNET_CLIENT_ID` / `BNET_CLIENT_SECRET` de l'environnement cloud
   des sessions Claude (API EU joignable ; `us.api.blizzard.com` bloqué par le proxy).
 
+## Warcraft Logs — essais du 12/12/2026
+- Hôtes autorisés dans l'environnement cloud des sessions : `www`, `classic`, `fresh`, `forever.warcraftlogs.com`,
+  `assets.rpglogs.com`. Les pages HTML sont derrière Cloudflare (403, « Just a moment… ») : seule l'API sert.
+- Identifiants : secret réseau (basic) de `www.warcraftlogs.com` injecté par le proxy → passer un id/secret bidon
+  (`proxy-injected`) ; le proxy **écrase aussi l'en-tête Bearer** vers `www…`, d'où l'API appelée sur `classic…`.
+- Forever : sous-domaine `forever.warcraftlogs.com` (rapports, revendication des persos) mais API GraphQL de ce
+  sous-domaine en 404 ; rapports lisibles par code sur `classic`/`fresh` ; encounterIDs des donjons Forever
+  (2773–2778, 3298–3311) absents du `worldData` ; joueurs « Prénom Nom », serveur « Normal ».
+
 ## Outils utiles pour Claude (via le connecteur HA)
 - Appeler l'app directement : `ha_manage_app(slug="ee5b467c_quartz_forever", port=8080,
   path=..., method=...)` — permet `/export.json?token=…`, `POST /reinitialiser?token=…`,
@@ -555,7 +599,12 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
    sinon clé en MP ou nouveau pseudo).
 9. Plus tard : sauvegarde nuitière de `/export.json` par Home Assistant.
 10. Plus tard : notification HA (en plus de Discord) quand un membre passe 60.
-11. Idées en attente : maquette
+11. Raids, suite (v1.19.0) : import RCLootCouncil (CSV/JSON collé, rattaché au raid de même instance et même jour
+    avec marge autour de minuit, aperçu avant validation, pas de doublon joueur + horodatage + objet ; vérifier si
+    RCLC exporte les noms d'instance / boss en français) ; liste automatique des rapports de la guilde quand l'API WCL
+    Forever répondra ; statistiques de présence (% des raids, par joueur via `proprietaires`) et de loots ; confirmer
+    les encounterIDs des raids Forever au premier vrai rapport.
+12. Idées en attente : maquette
     artefact pour présenter le projet à la guilde ; autres statistiques de l'API (victimes, quêtes,
     donjons/boss, `experience` pour un niveau décimal) ; métiers : alerte quand une recette rare
     arrive dans la guilde ; annonce Discord du 1ᵉʳ au classement des morts.
