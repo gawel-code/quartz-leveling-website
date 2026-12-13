@@ -109,7 +109,7 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   plusieurs niveaux n'annonce que les paliers de 10 franchis + le plus haut niveau
   « simple » s'il dépasse le dernier palier. Seuls les paliers de 10 sont stockés
   dans `exploits` ; le tableau d'honneur affiche le top 3 (10–50) et tous les 60.
-- Routes : `/` (classement, tableau d'honneur, fil d'activité), `/contribuer`
+- Routes : `/` (progression en raid, classement, tableau d'honneur, fil d'activité), `/icone/boss/<id>.jpg`, `/contribuer`
   (formulaire), `POST /envoyer` (header `X-Cle`), `/collecter`, `/recap`,
   `/export.json`, `POST /reinitialiser` (vide progression, envois, associations et exclusions — pas `comptes` ni `rangs` —, copie dans
   `<DB>.avant-reset`) — ces quatre protégées par `?token=`.
@@ -331,6 +331,16 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `QUALITES_WOWHEAD` ; nom non traduit entre crochets, « [Barrow Bastion] », crochets retirés ; id inconnu → 404).
   Affichage `objet_affiche()` : titre « [Nom] » (sinon « [Objet n° …] ») à la couleur de la qualité.
   `completer_objets()` relit à l'affichage d'un raid les objets du cache restés sans nom.
+- Progression en raid (v1.20.0, demandée par Gaël le 13/12) : `progression_raids(con)` pour `RAIDS_PROGRESSION`
+  (Hyjal Summit puis Barrow Deeps, boss dans l'ordre de `_BOSS`) → par boss `kills`, `wipes`, `premier` / `dernier`
+  (date = `raid_boss.heure`, sinon `raids.date`). Un combat compte par `encounter` (id ≥ 100000 ramené à id % 10000) quelle
+  que soit l'instance du raid, ou, sans encounterID (boss saisi à la main), par nom (casse ignorée) dans un raid de cette
+  instance. Bloc `#progression-raids` = **premier bloc de l'accueil** (avant les stats) : carte `.instance` par raid,
+  `li.boss` (`.tue` = couleur et liseré or ; sinon CSS `grayscale(1)`). Portraits : `ICONE_BOSS` =
+  `assets.rpglogs.com/img/warcraft/bosses/{id}-icon.jpg` (56×56, vérifiés le 13/12 pour les 21 boss ; 3488 n'existe pas),
+  `icone_boss()` télécharge à la 1ʳᵉ demande dans `<dossier de la base>/icones/boss/<id>.jpg` (sous-dossier : hors
+  `icones_presentes()`), échec mémorisé 1 h (`_icones_boss_echecs`) ; route `/icone/boss/<id>.jpg` limitée aux ids de
+  `BOSS` ; `onerror` retire l'`<img>` (initiale du boss en repli).
 - Fiche personnage (v1.12.0) : route `/perso/<path:nom>` (nom URL-encodé, espaces des noms de
   famille → `%20` via `|urlencode`), gabarit `FICHE` avec `<base href="../">` (liens relatifs de
   `ENTETE`/`STYLE`). `fiche(con, nom)` → None si inconnu **ou exclu** (404), sinon `perso`,
@@ -390,7 +400,10 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `external_hostname` = `ha.gawel.be`). Modifiable via `ha_manage_app(options=…)` en renvoyant
   **toute** la liste `additional_hosts`, puis redémarrage (le connecteur coupe ~1 min, normal).
 
-## État au 13 décembre 2026 (v1.19.2 déployée, v1.19.3 en attente)
+## État au 13 décembre 2026 (v1.19.2 déployée, v1.19.3 et v1.20.0 en attente)
+- ⏳ v1.20.0 : progression en raid en tête de l'accueil (voir *Serveur*). Rendu vérifié en local avec des données
+  d'exemple et les vrais portraits WCL. Au déploiement : vérifier l'accueil (bloc en tête, portraits servis par
+  `/icone/boss/…`, journal sans « Icône de boss … » en erreur) ; la progression reflète les raids déjà saisis.
 - ⏳ v1.19.3 : composants des recettes relus chaque jour (voir *Serveur*, Métiers). Rejouée contre l'API sur le Flacon des
   Titans (cache 30/10 → 20/6). Au déploiement : « Relire les métiers » dans l'admin (sinon relecture à 5 h), vérifier le
   journal (« Recettes : composants modifiés ») et le Flacon des Titans sur `/metiers` (20 Gromsang, 6 Huiles).

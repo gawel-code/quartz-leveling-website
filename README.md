@@ -5,7 +5,7 @@ Site public de progression de la guilde **Quartz Forever** (Horde, serveur PvE) 
 classement des membres, tableau d'honneur des paliers, classement des morts, fil d'activité, annonces Discord
 et, pour les membres connectés, les métiers et recettes connues de la guilde.
 
-**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.19.3
+**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.20.0
 
 ## Fonctionnement
 
@@ -83,6 +83,11 @@ WoW + addon GuildExport ──► GuildExport.lua (SavedVariables, écrit à la 
   qualité sur Wowhead si la fiche Blizzard manque, cas des objets propres à Forever), affiché « [Nom] » à la couleur de sa qualité,
   boss ou « Trash », receveur, réponse (BiS, Upgrade, Offspec, Désenchant, Autre), note. Fiche
   personnage : bloc « Raids » (nombre, 5 derniers, loots reçus pour les membres connectés).
+- **Progression en raid** (v1.20.0) : premier bloc de l'accueil, une carte par raid de Forever (Hyjal Summit,
+  Barrow Deeps : boss tués / total) et une case par boss avec son portrait (en couleur une fois tué, en gris
+  sinon), le nombre de kills, la date du premier et du dernier kill (wipes en infobulle). Calculé sur les raids
+  enregistrés (combats par encounterID, ou par nom pour un boss saisi à la main). Portraits de Warcraft Logs
+  (`assets.rpglogs.com`), téléchargés à la première demande dans `icones/boss/` et servis par `/icone/boss/<id>.jpg`.
 - **Mules et banques** : dans `/admin`, un personnage peut être exclu de la progression (mule,
   banque, autre) : il sort du classement, du tableau d'honneur, des annonces, du récap et de la
   courbe ; ses niveaux restent enregistrés et « Réintégrer » lui rend ses paliers, sans annonce.
@@ -133,7 +138,8 @@ Flask + SQLite, servi par gunicorn (1 worker) sur le port 8080.
 
 | Route | Accès | Rôle |
 |---|---|---|
-| `GET /` | public | classement, tableau d'honneur, classement des morts, fil d'activité |
+| `GET /` | public | progression en raid, classement, tableau d'honneur, classement des morts, fil d'activité |
+| `GET /icone/boss/<id>.jpg` | public | portrait d'un boss des raids connus (téléchargé une fois chez Warcraft Logs ; 404 si indisponible) |
 | `GET /perso/<nom>` | public | fiche d'un personnage (404 si inconnu ou exclu) ; bloc « Métiers » pour les membres connectés |
 | `GET /metiers` | session Discord | recettes connues dans la guilde, par métier (sinon redirection vers la connexion Discord ; 404 si la connexion Discord est désactivée) |
 | `GET/POST /raids` | public (création : admin ou rôle raid) | liste des raids ; import d'un rapport Warcraft Logs, création à la main |
@@ -279,6 +285,7 @@ pytest -q
 
 | Version | Changements |
 |---|---|
+| 1.20.0 | Accueil : bloc « Progression en raid » en tête de page, Hyjal Summit et Barrow Deeps séparés, une case par boss (portrait en couleur si tué, en gris sinon ; nombre de kills, premier et dernier kill) ; portraits de Warcraft Logs servis par le site |
 | 1.19.3 | Métiers : composants des recettes relus chaque jour (Blizzard les modifie sans changer de version de l'API : Flacon des Titans affiché 30 Gromsang / 10 Huiles au lieu de 20 / 6) ; icônes et qualité des objets gardées en cache ; fiche illisible conservée ; recettes modifiées notées dans le journal |
 | 1.19.2 | Raids : Barrow Deeps et Hyjal Summit (raids propres à Forever, 21 boss) reconnus à l'import Warcraft Logs et proposés à la saisie ; boss inconnu rangé sous la zone du rapport plutôt qu'en « Instance inconnue » |
 | 1.19.1 | Loots : objet affiché « [Nom] » à la couleur de sa qualité ; nom et qualité lus sur Wowhead quand la fiche Blizzard de l'objet manque (objets propres à Forever : icône présente, fiche en 404) ; objets restés sans nom relus à l'affichage du raid |

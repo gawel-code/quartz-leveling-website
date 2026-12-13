@@ -1492,6 +1492,61 @@ def liste_raids(con):
     return [resume_raid(con, r[0]) for r in con.execute("SELECT id FROM raids ORDER BY date DESC, id DESC")]
 
 
+# Progression de la guilde dans les raids de Forever (v1.20.0) : bloc en tête de l'accueil, une carte par boss
+# (icône en couleur une fois tué, en gris sinon). Icônes de boss de Warcraft Logs (portraits 56×56 par
+# encounterID, vérifiés le 13/12 pour les 21 boss), téléchargées à la première demande.
+RAIDS_PROGRESSION = ["Hyjal Summit", "Barrow Deeps"]
+ICONE_BOSS = "https://assets.rpglogs.com/img/warcraft/bosses/{}-icon.jpg"
+_icones_boss_echecs = {}  # encounterID → horodatage du dernier échec (nouvel essai après une heure)
+
+
+def progression_raids(con):
+    """[{instance, tues, total, boss: [{encounter, nom, kills, premier, dernier, wipes}]}] pour
+    RAIDS_PROGRESSION, boss dans l'ordre de _BOSS. Un combat compte par encounterID (id WCL préfixé ramené
+    à l'id de base), ou par nom (casse ignorée) pour un boss saisi à la main dans un raid de cette instance.
+    Date d'un kill = heure du combat, sinon date du raid."""
+    lignes = con.execute("""SELECT b.nom, b.encounter, b.tue, b.wipes, COALESCE(b.heure, r.date) AS quand, r.instance
+                            FROM raid_boss b JOIN raids r ON r.id = b.raid""").fetchall()
+    resultat = []
+    for instance in RAIDS_PROGRESSION:
+        boss = []
+        for eid, nom in _BOSS[instance].items():
+            kills, wipes = [], 0
+            for l in lignes:
+                e = l["encounter"]
+                if e is not None and e >= 100000:
+                    e %= 10000
+                if e == eid or (e is None and l["instance"] == instance and l["nom"].casefold() == nom.casefold()):
+                    wipes += l["wipes"] or 0
+                    if l["tue"] and l["quand"]:
+                        kills.append(l["quand"])
+            boss.append({"encounter": eid, "nom": nom, "kills": len(kills), "wipes": wipes,
+                         "premier": min(kills, default=None), "dernier": max(kills, default=None)})
+        resultat.append({"instance": instance, "boss": boss, "total": len(boss),
+                         "tues": sum(1 for b in boss if b["kills"])})
+    return resultat
+
+
+def icone_boss(eid):
+    """Chemin de l'icône d'un boss (téléchargée si besoin) ; None si indisponible."""
+    f = dossier_icones() / "boss" / f"{eid}.jpg"
+    if f.exists():
+        return f
+    if datetime.datetime.now().timestamp() - _icones_boss_echecs.get(eid, 0) < 3600:
+        return None
+    try:
+        r = requests.get(ICONE_BOSS.format(eid), timeout=10)
+        if r.status_code == 200 and r.content and r.headers.get("content-type", "").startswith("image/"):
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(r.content)
+            return f
+        print("Icône de boss", eid, r.status_code, flush=True)
+    except requests.RequestException as e:
+        print("Icône de boss", eid, e, flush=True)
+    _icones_boss_echecs[eid] = datetime.datetime.now().timestamp()
+    return None
+
+
 QUALITES_WOWHEAD = ["POOR", "COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY"]
 
 
@@ -1745,6 +1800,27 @@ a.joueur:hover{color:var(--cristal);text-decoration:underline}
 .barre i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--cristal2),var(--cristal))}
 .barre i.max{background:linear-gradient(90deg,#ffe29a,var(--or))}
 .gain{color:var(--vert);font-weight:700;font-size:.82rem;background:rgba(94,227,166,.1);border-radius:6px;padding:2px 6px}
+.instances{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.instance{padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.instance h3{font-size:1.05rem;font-weight:600}
+.compte-boss{color:var(--doux);font-size:.85rem}.compte-boss b{color:var(--texte);font-family:var(--f-titre);font-size:1.1rem}
+.compte-boss.fini b{color:var(--or)}
+.barre.large{width:100%}
+ul.boss-grille{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.boss{display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:12px;background:rgba(7,11,20,.45);border:1px solid var(--trait);min-width:0}
+.boss-tete{display:flex;gap:9px;align-items:center;min-width:0}
+.boss-tete b{font-size:.82rem;font-weight:600;line-height:1.25;overflow-wrap:break-word;min-width:0}
+.boss-ic{flex:0 0 40px;width:40px;height:40px;border-radius:10px;overflow:hidden;display:grid;place-items:center;
+background:var(--nuit2);border:1px solid var(--trait2);filter:grayscale(1) brightness(.6);position:relative}
+.boss-ic::before{content:attr(data-initiale);font:700 1.1rem var(--f-titre);color:var(--doux);position:absolute}
+.boss-ic img{width:100%;height:100%;display:block;position:relative}
+.boss.tue{border-color:rgba(240,195,90,.35);background:linear-gradient(135deg,rgba(240,195,90,.1),rgba(7,11,20,.45) 70%)}
+.boss.tue .boss-ic{filter:none;border-color:rgba(240,195,90,.6);box-shadow:0 0 10px rgba(240,195,90,.25)}
+.boss:not(.tue) .boss-tete b{color:var(--doux)}
+.boss-stats{display:flex;flex-direction:column;font-size:.72rem;color:var(--doux);line-height:1.35}
+.boss-stats>span{white-space:nowrap}
+.boss-stats .pas-tue{color:var(--pale);white-space:normal}
+@media (max-width:860px){.instances{grid-template-columns:1fr}}
 .fil-carte{padding:18px}
 ul.fil{list-style:none;margin:0;padding:0}
 ul.fil li{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:center;padding:8px 0;font-size:.88rem}
@@ -2001,6 +2077,23 @@ PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{ guilde }} — Progression</title>""" + STYLE + """</head><body><div class="page">
 """ + ENTETE + """
+
+<section class="sec" id="progression-raids">
+<h2>Progression en raid <small><a href="raids">tous les raids</a></small></h2>
+<div class="instances">
+{% for i in progression %}<div class="carte instance">
+<div class="bloc-tete"><h3>{{ i.instance }}</h3><span class="compte-boss{{ ' fini' if i.tues == i.total }}"><b class="num">{{ i.tues }}</b>/{{ i.total }} boss</span></div>
+<div class="barre large"><i class="{{ 'max' if i.tues == i.total }}" style="width:{{ (i.tues / i.total * 100)|round|int }}%"></i></div>
+<ul class="boss-grille">
+{% for b in i.boss %}<li class="boss{{ ' tue' if b.kills else '' }}" title="{{ b.nom }}{% if b.wipes %} — {{ b.wipes }} wipe{{ 's' if b.wipes > 1 }}{% endif %}">
+<div class="boss-tete"><span class="boss-ic" data-initiale="{{ b.nom[:1] }}"><img src="icone/boss/{{ b.encounter }}.jpg?v={{ version }}" alt="" width="56" height="56" loading="lazy" onerror="this.remove()"></span>
+<b>{{ b.nom }}</b></div>
+<div class="boss-stats">{% if b.kills %}<span><span class="num">{{ b.kills }}</span> kill{{ 's' if b.kills > 1 }}</span>
+<span>1ᵉʳ : {{ date_courte(b.premier) }}</span>{% if b.kills > 1 %}<span>Dernier : {{ date_courte(b.dernier) }}</span>{% endif %}
+{% else %}<span class="pas-tue">Pas encore tué{% if b.wipes %} · {{ b.wipes }} wipe{{ 's' if b.wipes > 1 }}{% endif %}</span>{% endif %}</div></li>
+{% endfor %}</ul></div>
+{% endfor %}</div>
+</section>
 
 <section class="stats">
  <div class="carte stat"><span>Membres suivis</span><b class="num">{{ persos|length }}</b><em>{{ actifs }} actifs en 24 h</em></div>
@@ -2477,6 +2570,7 @@ def index():
         donnees_courbe = courbe(con, mes_noms)
         rangs = noms_rangs(con)
         categories_morts, morts = classement_morts(con)
+        progression = progression_raids(con)
     exploits = {}
     for e in rows:
         exploits.setdefault(e["palier"], []).append(e)
@@ -2485,6 +2579,7 @@ def index():
         medailles=MEDAILLES, recents=recents, g24=g24, proprios=proprios, top=top, rangs=rangs,
         avec_rangs=any(p["rang"] is not None for p in persos),
         donnees_courbe=donnees_courbe, connecte=bool(compte), morts=morts, categories_morts=categories_morts,
+        progression=progression, date_courte=date_courte,
         total24=sum(v for v in g24.values() if v > 0),
         actifs=sum(1 for v in g24.values() if v > 0),
         nb60=sum(1 for p in persos if p["niveau"] == 60),
@@ -2531,6 +2626,16 @@ def route_collecter():
     mises_a_jour, source = collecter()
     metiers = lancer_metiers() if metiers_a_lire() else False  # une fois par jour, en tâche de fond
     return jsonify(ok=True, mises_a_jour=mises_a_jour, source=source, metiers=metiers)
+
+
+@app.route("/icone/boss/<int:eid>.jpg")
+def route_icone_boss(eid):
+    if eid not in BOSS:
+        abort(404)
+    f = icone_boss(eid)
+    if f is None:
+        abort(404)
+    return send_file(f, mimetype="image/jpeg", max_age=30 * 86400)
 
 
 @app.route("/icone/<int:icone>.jpg")
