@@ -422,20 +422,24 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `external_hostname` = `ha.gawel.be`). Modifiable via `ha_manage_app(options=…)` en renvoyant
   **toute** la liste `additional_hosts`, puis redémarrage (le connecteur coupe ~1 min, normal).
 
-## État au 13 décembre 2026 (v1.19.2 déployée, v1.19.3, v1.20.0, v1.21.0 et v1.22.0 en attente)
-- ⏳ v1.22.0 : réorganisation de la navigation (voir *Serveur*, Navigation), proposée et maquettée avec Gaël le 13/12
+## État au 13 décembre 2026 (v1.22.0 déployée)
+- ✅ v1.22.0 (mergée le 13/12, PR #61) : réorganisation de la navigation (voir *Serveur*, Navigation), proposée et maquettée avec Gaël le 13/12
   (choix par défaut retenus : pages Membres et Progression séparées, Métiers visible avec cadenas, « Envoyer mes données »
   dans le menu du compte et le pied de page, admin en onglets). Vérifiée en local (données d'exemple, Playwright 1280 et 390 px :
   aucun débordement, menu du compte, fil mélangé). Au déploiement : parcourir les onglets, le menu du compte (admin),
   l'accueil sur téléphone ; les liens partagés vers `/#morts` mènent à l'accueil (classement des morts sur `/stats`).
-- ⏳ v1.21.0 : édition des raids ouverte aux rangs de guilde 1, 2 et 3 (option `rangs_raid`, voir *Serveur*, Raids). Test
-  `test_raids_editables_par_les_rangs_1_a_3`. Au déploiement : vérifier que l'option `rangs_raid` apparaît (`1,2,3`) ; un
+  **Déployée le 13/12 vers 15 h 50** (`check_updates` + `update`, avec les v1.19.3, v1.20.0 et v1.21.0 restées en attente) :
+  pied « v1.22.0 », démarrage sans erreur, accueil (6 onglets, cadenas sur Métiers, bloc raids en tête, fil mêlant montées,
+  bilan de raid et 1ʳᵉ victoire), `/membres` (colonne Rang), `/progression`, `/stats` (3 341 morts), fiche avec fil d'Ariane :
+  tous en 200. Reste à voir par Gaël : menu du compte, onglets de l'admin, rendu sur téléphone.
+- ✅ v1.21.0 (déployée le 13/12 avec la v1.22.0) : édition des raids ouverte aux rangs de guilde 1, 2 et 3 (option `rangs_raid`, voir *Serveur*, Raids). Test
+  `test_raids_editables_par_les_rangs_1_a_3`. À vérifier par Gaël : que l'option `rangs_raid` apparaît (`1,2,3`) ; un
   officier doit avoir son compte Discord relié à son pseudo et son perso associé (`/moi`, `/admin`) pour en profiter.
-- ⏳ v1.20.0 : progression en raid en tête de l'accueil (voir *Serveur*). Rendu vérifié en local avec des données
-  d'exemple et les vrais portraits WCL. Au déploiement : vérifier l'accueil (bloc en tête, portraits servis par
-  `/icone/boss/…`, journal sans « Icône de boss … » en erreur) ; la progression reflète les raids déjà saisis.
-- ⏳ v1.19.3 : composants des recettes relus chaque jour (voir *Serveur*, Métiers). Rejouée contre l'API sur le Flacon des
-  Titans (cache 30/10 → 20/6). Au déploiement : « Relire les métiers » dans l'admin (sinon relecture à 5 h), vérifier le
+- ✅ v1.20.0 (déployée le 13/12 avec la v1.22.0) : progression en raid en tête de l'accueil (voir *Serveur*). Rendu vérifié en local avec des données
+  d'exemple et les vrais portraits WCL. Vérifié en ligne le 13/12 : bloc en tête de l'accueil (Hyjal Summit 0/13 boss),
+  journal sans erreur au démarrage ; la progression reflète les raids déjà saisis.
+- ✅ v1.19.3 (déployée le 13/12 avec la v1.22.0) : composants des recettes relus chaque jour (voir *Serveur*, Métiers). Rejouée contre l'API sur le Flacon des
+  Titans (cache 30/10 → 20/6). À faire par Gaël : « Relire les métiers » dans l'admin (sinon relecture à 5 h), vérifier le
   journal (« Recettes : composants modifiés ») et le Flacon des Titans sur `/metiers` (20 Gromsang, 6 Huiles).
 - ✅ v1.19.2 (mergée le 12/12, PR #54) : raids de Forever. Rapports d'exemple fournis par Gaël le 12/12 (`b2FQ6BPqMRLGjZXr` Barrow Deeps,
   `XK6vAzBt8Rhg39jr` Hyjal Summit, autres guildes) : boss inconnus de la table (ids ≠ Classic) → « Instance inconnue ».
