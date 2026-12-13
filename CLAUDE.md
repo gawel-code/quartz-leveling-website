@@ -341,6 +341,11 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   Dusksong »), sinon nom RCLC. `reponse_rclc()` : motifs `REPONSES_RCLC` (réponses anglaises, personnalisables dans RCLC ;
   `isAwardReason` « Banking » → `banque`). `REPONSES` gagne `mainspec`, `mineur` (« Petite amélioration »), `banque`.
   Les receveurs ne sont pas ajoutés aux participants. Pas d'aperçu avant validation (le message donne les ignorés).
+  **Boss des loots RCLC faux** (vu par Gaël le 13/12 après l'import) : RCLC note le dernier boss tué au moment de l'attribution,
+  pas la source. Pas de source fiable de tables de loot (infobulle Wowhead sans source, journal Blizzard Forever vide, WCL sans
+  loots) → v1.24.0 : action `boss_loot` (`<select>` par loot, envoi au changement, bouton dans `<noscript>`), table
+  `loot_boss(objet PK, instance, boss, maj)` alimentée par ces corrections (Trash → ligne supprimée), consultée en premier par
+  `importer_rclc()` (même instance, ou raid « Instance inconnue »). Pas vidée par la remise à zéro, dans `/export.json`.
   Nom des objets (v1.19.1) : fiche Blizzard absente pour des objets propres à Forever (278992 en 404, icône en 200) →
   `wowhead_objet()` = `nether.wowhead.com/forever/fr/tooltip/item/{id}?locale=2` (JSON `name`, `quality` 0–5 →
   `QUALITES_WOWHEAD` ; nom non traduit entre crochets, « [Barrow Bastion] », crochets retirés ; id inconnu → 404).
@@ -433,22 +438,27 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `external_hostname` = `ha.gawel.be`). Modifiable via `ha_manage_app(options=…)` en renvoyant
   **toute** la liste `additional_hosts`, puis redémarrage (le connecteur coupe ~1 min, normal).
 
-## État au 13 décembre 2026 (v1.19.2 déployée, v1.19.3, v1.20.0, v1.21.0, v1.22.0 et v1.23.0 en attente)
-- ⏳ v1.23.0 : import des loots RCLootCouncil (voir *Serveur*, Raids), demandé par Gaël le 13/12 avec l'export du raid Hyjal
-  du soir (11 attributions). Test `test_import_rclootcouncil`, rendu vérifié en local. Au déploiement : coller l'export sur la
-  page du raid Hyjal du 13/12 (créé à la date du raid), vérifier les 11 loots et que recoller n'ajoute rien.
-- ⏳ v1.22.0 : réorganisation de la navigation (voir *Serveur*, Navigation), proposée et maquettée avec Gaël le 13/12
+## État au 14 décembre 2026 (v1.23.0 déployée, v1.24.0 en attente)
+- ⏳ v1.24.0 : boss d'un loot modifiable et appris (voir *Serveur*, Raids), choisi avec Gaël le 14/12 parmi édition / tables
+  Wowhead / suppression. Test `test_boss_d_un_loot_corrige_et_appris`, rendu vérifié en local (1000 et 390 px). Au déploiement :
+  corriger les boss des loots du raid Hyjal du 13/12 (`/raids/3`), vérifier `loot_boss` dans `/export.json`.
+- ✅ v1.23.0 (mergée le 13/12, PR #63) : import des loots RCLootCouncil (voir *Serveur*, Raids), demandé par Gaël le 13/12 avec
+  l'export du raid Hyjal du soir (11 attributions). **Déployée le 14/12 vers 0 h 12** (`check_updates` + `update`) : pied
+  « v1.23.0 », démarrage sans erreur ; import fait par Gaël sur `/raids/3` (raid importé de WCL) : boss décalés (→ v1.24.0).
+- La version installée avant ce déploiement était déjà la 1.22.0 : v1.19.3 à v1.22.0 sont donc déployées (mise à jour
+  automatique), sans les vérifications listées ci-dessous (à faire à l'occasion).
+- ✅ v1.22.0 (déployée, non vérifiée) : réorganisation de la navigation (voir *Serveur*, Navigation), proposée et maquettée avec Gaël le 13/12
   (choix par défaut retenus : pages Membres et Progression séparées, Métiers visible avec cadenas, « Envoyer mes données »
   dans le menu du compte et le pied de page, admin en onglets). Vérifiée en local (données d'exemple, Playwright 1280 et 390 px :
   aucun débordement, menu du compte, fil mélangé). Au déploiement : parcourir les onglets, le menu du compte (admin),
   l'accueil sur téléphone ; les liens partagés vers `/#morts` mènent à l'accueil (classement des morts sur `/stats`).
-- ⏳ v1.21.0 : édition des raids ouverte aux rangs de guilde 1, 2 et 3 (option `rangs_raid`, voir *Serveur*, Raids). Test
+- ✅ v1.21.0 (déployée, non vérifiée) : édition des raids ouverte aux rangs de guilde 1, 2 et 3 (option `rangs_raid`, voir *Serveur*, Raids). Test
   `test_raids_editables_par_les_rangs_1_a_3`. Au déploiement : vérifier que l'option `rangs_raid` apparaît (`1,2,3`) ; un
   officier doit avoir son compte Discord relié à son pseudo et son perso associé (`/moi`, `/admin`) pour en profiter.
-- ⏳ v1.20.0 : progression en raid en tête de l'accueil (voir *Serveur*). Rendu vérifié en local avec des données
+- ✅ v1.20.0 (déployée, non vérifiée) : progression en raid en tête de l'accueil (voir *Serveur*). Rendu vérifié en local avec des données
   d'exemple et les vrais portraits WCL. Au déploiement : vérifier l'accueil (bloc en tête, portraits servis par
   `/icone/boss/…`, journal sans « Icône de boss … » en erreur) ; la progression reflète les raids déjà saisis.
-- ⏳ v1.19.3 : composants des recettes relus chaque jour (voir *Serveur*, Métiers). Rejouée contre l'API sur le Flacon des
+- ✅ v1.19.3 (déployée, non vérifiée) : composants des recettes relus chaque jour (voir *Serveur*, Métiers). Rejouée contre l'API sur le Flacon des
   Titans (cache 30/10 → 20/6). Au déploiement : « Relire les métiers » dans l'admin (sinon relecture à 5 h), vérifier le
   journal (« Recettes : composants modifiés ») et le Flacon des Titans sur `/metiers` (20 Gromsang, 6 Huiles).
 - ✅ v1.19.2 (mergée le 12/12, PR #54) : raids de Forever. Rapports d'exemple fournis par Gaël le 12/12 (`b2FQ6BPqMRLGjZXr` Barrow Deeps,

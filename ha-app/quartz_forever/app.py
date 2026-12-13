@@ -203,6 +203,7 @@ def init_db():
         CREATE TABLE IF NOT EXISTS objets(
             id INTEGER PRIMARY KEY, nom TEXT, qualite TEXT, icone INTEGER, icone_url TEXT);
         CREATE TABLE IF NOT EXISTS boss_connus(encounter INTEGER PRIMARY KEY, instance TEXT, nom TEXT);
+        CREATE TABLE IF NOT EXISTS loot_boss(objet INTEGER PRIMARY KEY, instance TEXT, boss TEXT, maj TEXT);
         """)  # v1.19.0 : raids (Warcraft Logs + saisie), loots, fiches d'objets en cache, boss appris
         colonnes = {c[1] for c in con.execute("PRAGMA table_info(personnages)")}
         if "rang" not in colonnes:
@@ -1667,7 +1668,8 @@ def analyser_rclc(texte):
 def importer_rclc(con, rid, texte, auteur):
     """Loots épiques d'un export RCLootCouncil rattachés au raid : même instance (sauf raid à l'instance inconnue), du
     jour du raid à midi le lendemain ; qualité lue par lire_objet() (inconnue = ignoré) ; une attribution déjà importée (id RCLC) ou déjà saisie (objet + receveur) est
-    ignorée. → (message, classe)."""
+    ignorée. Boss : celui appris pour l'objet (loot_boss, corrections des éditeurs), sinon celui de RCLC rapproché
+    par boss_rclc() (RCLC note le dernier boss tué au moment de l'attribution). → (message, classe)."""
     entrees = analyser_rclc(texte)
     if not entrees:
         return "Export RCLootCouncil illisible : colle le JSON exporté (liste entre crochets).", "err"
@@ -1676,6 +1678,8 @@ def importer_rclc(con, rid, texte, auteur):
     fin = debut + datetime.timedelta(days=1, hours=12)
     candidats = [r[0] for r in con.execute("SELECT nom FROM raid_boss WHERE raid=?", (rid,))]
     candidats += [n for i, n in BOSS.values() if i == raid["instance"] and n not in candidats]
+    appris = {r["objet"]: r["boss"] for r in con.execute("SELECT objet, boss FROM loot_boss WHERE instance=? OR ?=?",
+                                                          (raid["instance"], raid["instance"], INSTANCE_INCONNUE))}
     deja = {r["rclc"] for r in con.execute("SELECT rclc FROM loots WHERE raid=? AND rclc IS NOT NULL", (rid,))}
     saisis = {(r["objet"], normaliser(r["receveur"])) for r in con.execute("SELECT objet, receveur FROM loots WHERE raid=?", (rid,))}
     a_ajouter, doublons, hors_raid, invalides = [], 0, 0, 0
@@ -1690,7 +1694,7 @@ def importer_rclc(con, rid, texte, auteur):
         else:
             deja.add(e["id"])
             saisis.add((e["objet"], normaliser(e["receveur"])))
-            a_ajouter.append((rid, e["objet"], boss_rclc(e["boss"], candidats), e["receveur"], e["reponse"], e["note"] or None,
+            a_ajouter.append((rid, e["objet"], appris.get(e["objet"]) or boss_rclc(e["boss"], candidats), e["receveur"], e["reponse"], e["note"] or None,
                               auteur, maintenant(), e["id"]))
     con.commit()  # lire_objet() ouvre sa propre connexion
     qualites = {id_: lire_objet(id_)["qualite"] for id_ in dict.fromkeys(l[1] for l in a_ajouter)}
@@ -2153,6 +2157,7 @@ border:1px solid color-mix(in srgb,var(--c) 35%,transparent);border-radius:999px
 .bloc form.suppr{position:absolute;top:10px;right:10px}
 .artisan form{margin:0}.artisan .retirer{width:18px;height:18px;font-size:.75rem;border-radius:6px}
 .bloc form.ajout-boss input[name=nom]{flex:1 1 220px;min-width:0}
+.bloc form.boss-loot select{padding:3px 8px;font-size:.76rem;max-width:100%}
 details.rclc{margin-top:14px}details.rclc summary{cursor:pointer;font-weight:600}
 details.rclc textarea{width:100%;box-sizing:border-box;font:500 .78rem ui-monospace,monospace;resize:vertical}
 .case{display:inline-flex;align-items:center;gap:6px;font-size:.88rem;color:var(--doux)}
@@ -3418,6 +3423,9 @@ RAID_PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 {% for nom, liste in loots %}<div class="sec"><h3 class="r-sous">{{ nom }}</h3><div class="recettes">
 {% for l in liste %}<div class="recette">{{ icone_recette(l.objet) }}<div class="r-corps"><span>{{ lien_recette(l.objet) }}</span>
 <span class="r-sous">→ <b>{{ l.receveur }}</b>{% if l.reponse %} · {{ l.reponse }}{% endif %}{% if l.note %} · {{ l.note }}{% endif %}</span>
+{% if editeur %}<form method="post" class="ligne-form boss-loot"><input type="hidden" name="action" value="boss_loot"><input type="hidden" name="loot" value="{{ l.id }}">
+<select name="boss" aria-label="Boss de ce loot" onchange="this.form.requestSubmit()">{% for n in noms_boss + ["Trash"] + ([nom] if nom not in noms_boss and nom != "Trash" else []) %}<option{% if n == nom %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
+<noscript><button class="sec" type="submit">Changer</button></noscript></form>{% endif %}
 {% if editeur %}<form method="post" class="ligne-form suppr"><input type="hidden" name="action" value="supprimer_loot"><input type="hidden" name="loot" value="{{ l.id }}">
 <button class="sec retirer" title="Supprimer ce loot" aria-label="Supprimer ce loot">×</button></form>{% endif %}</div></div>
 {% endfor %}</div></div>{% else %}<div class="vide-etat">Aucun loot enregistré.</div>{% endfor %}
@@ -3433,7 +3441,8 @@ RAID_PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <details class="rclc"{% if rclc_ouvert %} open{% endif %}><summary>Importer depuis RCLootCouncil</summary>
 <form method="post"><input type="hidden" name="action" value="importer_rclc">
 <p class="aide">Dans le jeu : <code>/rc history</code> → filtrer sur le raid → Exporter au format <b>JSON</b>, puis coller ici.
-Seuls les loots <b>épiques</b> de cette instance, du jour du raid, sont repris ; un loot déjà présent n'est pas ajouté deux fois.</p>
+Seuls les loots <b>épiques</b> de cette instance, du jour du raid, sont repris ; RCLootCouncil note le dernier boss tué :
+corrige le boss d'un loot avec sa liste, l'objet sera rangé sous ce boss aux prochains imports ; un loot déjà présent n'est pas ajouté deux fois.</p>
 <textarea name="rclc" rows="6" required placeholder='[{"player":"…","itemID":…,"boss":"…","response":"…"}]' aria-label="Export RCLootCouncil (JSON)"></textarea>
 <div><button type="submit">Importer les loots</button></div></form></details>{% endif %}
 {% elif discord_actif %}<p class="vide"><a href="{{ url_connexion() }}">Connecte-toi avec Discord</a> pour voir les loots.</p>{% endif %}
@@ -3547,6 +3556,18 @@ def modifier_raid(con, rid, action, form, auteur):
         return f"{len(a_ajouter)} loot{'s' if len(a_ajouter) > 1 else ''} enregistré{'s' if len(a_ajouter) > 1 else ''}.", "ok"
     if action == "importer_rclc":
         return importer_rclc(con, rid, form.get("rclc", ""), auteur)
+    if action == "boss_loot":
+        loot = con.execute("SELECT l.objet, r.instance FROM loots l JOIN raids r ON r.id = l.raid WHERE l.raid=? AND l.id=?",
+                           (rid, form.get("loot", ""))).fetchone()
+        boss = nom_libre(form.get("boss"), 60)
+        if not loot or not boss:
+            return "Loot ou boss inconnu.", "err"
+        con.execute("UPDATE loots SET boss=? WHERE raid=? AND id=?", (boss, rid, form.get("loot")))
+        if boss == TRASH:  # un objet de trash peut tomber partout : rien à retenir, ancien apprentissage oublié
+            con.execute("DELETE FROM loot_boss WHERE objet=?", (loot["objet"],))
+        else:  # retenu pour les prochains imports RCLootCouncil
+            con.execute("INSERT OR REPLACE INTO loot_boss VALUES(?,?,?,?)", (loot["objet"], loot["instance"], boss, maintenant()))
+        return f"Boss du loot : {boss}.", "ok"
     if action == "supprimer_loot":
         con.execute("DELETE FROM loots WHERE raid=? AND id=?", (rid, form.get("loot", "")))
         return "Loot supprimé.", "ok"
@@ -3609,6 +3630,7 @@ def route_export():
             "raid_participants": [dict(r) for r in con.execute("SELECT * FROM raid_participants ORDER BY raid, nom")],
             "loots": [dict(r) for r in con.execute("SELECT * FROM loots ORDER BY raid, id")],
             "boss_connus": [dict(r) for r in con.execute("SELECT * FROM boss_connus ORDER BY encounter")],
+            "loot_boss": [dict(r) for r in con.execute("SELECT * FROM loot_boss ORDER BY objet")],  # v1.24.0
         }
     return app.response_class(
         json.dumps(donnees, ensure_ascii=False, indent=2), mimetype="application/json",
