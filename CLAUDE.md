@@ -400,13 +400,14 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `external_hostname` = `ha.gawel.be`). Modifiable via `ha_manage_app(options=…)` en renvoyant
   **toute** la liste `additional_hosts`, puis redémarrage (le connecteur coupe ~1 min, normal).
 
-## État au 13 décembre 2026 (v1.19.2 déployée, v1.19.3 et v1.20.0 en attente)
-- ⏳ v1.20.0 : progression en raid en tête de l'accueil (voir *Serveur*). Rendu vérifié en local avec des données
-  d'exemple et les vrais portraits WCL. Au déploiement : vérifier l'accueil (bloc en tête, portraits servis par
-  `/icone/boss/…`, journal sans « Icône de boss … » en erreur) ; la progression reflète les raids déjà saisis.
-- ⏳ v1.19.3 : composants des recettes relus chaque jour (voir *Serveur*, Métiers). Rejouée contre l'API sur le Flacon des
-  Titans (cache 30/10 → 20/6). Au déploiement : « Relire les métiers » dans l'admin (sinon relecture à 5 h), vérifier le
-  journal (« Recettes : composants modifiés ») et le Flacon des Titans sur `/metiers` (20 Gromsang, 6 Huiles).
+## État au 13 décembre 2026 (v1.20.0 déployée)
+- ✅ v1.20.0 (mergée le 13/12, PR #59) : progression en raid en tête de l'accueil (voir *Serveur*). **Déployée et vérifiée
+  le 13/12 vers 13 h 06** (`check_updates` + `update`) : pied « v1.20.0 », bloc avant les stats, Hyjal Summit 0/13,
+  Barrow Deeps 5/8 (Chillhowl, Amethrax, Khalith, Well of Sorrow, Elder Tangleclaw : 2 kills, 1ᵉʳ 10/12, dernier 11/12),
+  `/icone/boss/3491.jpg` téléchargée chez WCL et servie, démarrage sans erreur.
+- ✅ v1.19.3 (mergée, PR #57) : composants des recettes relus chaque jour (voir *Serveur*, Métiers) ; installée avant la
+  v1.20.0 (le store indiquait 1.19.3 avant la mise à jour). Reste à vérifier le Flacon des Titans sur `/metiers`
+  (20 Gromsang, 6 Huiles) après la relecture de 5 h ou « Relire les métiers » dans l'admin.
 - ✅ v1.19.2 (mergée le 12/12, PR #54) : raids de Forever. Rapports d'exemple fournis par Gaël le 12/12 (`b2FQ6BPqMRLGjZXr` Barrow Deeps,
   `XK6vAzBt8Rhg39jr` Hyjal Summit, autres guildes) : boss inconnus de la table (ids ≠ Classic) → « Instance inconnue ».
   Ajout des deux raids à `_BOSS` / `INSTANCES` et repli sur la zone du rapport ; rejoué contre l'API WCL sur les deux
