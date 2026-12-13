@@ -1450,15 +1450,34 @@ def test_metiers_lus_une_fois_par_jour(metiers):
     lus = [a for a in etat["appels"] if a.startswith("/data/wow/recipe/")]
     assert c.get("/collecter?token=tok").json["metiers"] is False  # déjà lus depuis 5 h
     assert sum(a.endswith("/professions") for a in etat["appels"]) == 2
-    # Lecture forcée par l'admin : les fiches de recettes déjà connues ne sont pas relues
+    medias = [a for a in etat["appels"] if a.startswith(("/data/wow/media/recipe/", "/data/wow/item/"))]
+    # Lecture forcée par l'admin : fiches de recettes relues (v1.19.3), mais pas leurs icônes ni leurs objets
     etat["metiers"]["olich-ier"]["primaries"][0]["tiers"][0]["skill_points"] = 60
     admin(c)
     assert "Lecture des métiers lancée" in c.post("/admin", data={"action": "metiers"}).text
     assert sum(a.endswith("/professions") for a in etat["appels"]) == 4
-    assert [a for a in etat["appels"] if a.startswith("/data/wow/recipe/")] == lus
+    assert sorted(a for a in etat["appels"] if a.startswith("/data/wow/recipe/")) == sorted(lus * 2)
+    assert [a for a in etat["appels"] if a.startswith(("/data/wow/media/recipe/", "/data/wow/item/"))] == medias
     assert len([u for u in etat["icones"] if "/icons/56/50" in u]) == 3  # pas d'icône pour les fontes du minage
     connecter_membre(c)
     assert "60/75" in c.get("/perso/Olich%20Ier").text
+
+
+def test_metiers_composants_modifies_relus(metiers):
+    """v1.19.3 : Blizzard change des composants sans changer de version statique (Flacon des Titans 30/10 →
+    20/6) : la relecture quotidienne met la fiche à jour ; une fiche devenue illisible garde son cache."""
+    c, etat = metiers
+    c.get("/collecter?token=tok")
+    recette_statique(etat, 10, "Robe en soie", 1001, "Robe en soie", "RARE", 501,
+                     [(4305, "Rouleau d'étoffe de soie", 3), (2321, "Fil fin", 1)])
+    del etat["recettes"][("/data/wow/recipe/", 11)]  # Rouet : fiche en panne
+    admin(c)
+    c.post("/admin", data={"action": "metiers"})
+    connecter_membre(c)
+    page = c.get("/metiers").text
+    robe = page[page.index("Robe en soie"):page.index("Rouet")]
+    assert "3 × Rouleau" in robe and "1 × Fil fin" in robe and "5 ×" not in robe
+    assert "Rouet" in page and 'src="icone/501.jpg"' in page
 
 
 def test_metiers_photo_du_jour(metiers):

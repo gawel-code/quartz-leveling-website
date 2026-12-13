@@ -851,33 +851,46 @@ def dossier_icones():
     return Path(DB).with_name("icones")
 
 
-def lire_recette(id_, versions):
-    """Fiche statique d'une recette en français : nom, objet fabriqué (qualité), composants, icône."""
+def lire_recette(id_, versions, connue=None):
+    """Fiche statique d'une recette en français : nom, objet fabriqué (qualité), composants, icône.
+    connue = ligne déjà en cache : sa qualité (même objet) et son icône sont reprises sans relecture."""
     for v in versions:
         r = bnet_get(f"/data/wow/recipe/{id_}", "static", v)
         if r:
             break
     else:
         return None
+    connue = connue or {}
     objet = r.get("crafted_item") or {}
-    item = bnet_get(f"/data/wow/item/{objet['id']}", "static", v) if objet.get("id") else None
-    icone, icone_url = icone_media(bnet_get(f"/data/wow/media/recipe/{id_}", "static", v))
+    if objet.get("id") and objet["id"] == connue.get("objet") and connue.get("qualite"):
+        qualite = connue["qualite"]
+    else:
+        item = bnet_get(f"/data/wow/item/{objet['id']}", "static", v) if objet.get("id") else None
+        qualite = ((item or {}).get("quality") or {}).get("type")
+    if connue.get("icone"):
+        icone, icone_url = connue["icone"], connue["icone_url"]
+    else:
+        icone, icone_url = icone_media(bnet_get(f"/data/wow/media/recipe/{id_}", "static", v))
     composants = [(c["reagent"].get("name", ""), c.get("quantity", 1)) for c in r.get("reagents", []) if c.get("reagent")]
     quantite = (r.get("crafted_quantity") or {}).get("value") or (r.get("crafted_quantity") or {}).get("minimum") or 1
-    return (id_, r.get("name"), objet.get("id"), objet.get("name"), int(quantite),
-            ((item or {}).get("quality") or {}).get("type"), icone, icone_url,
+    return (id_, r.get("name"), objet.get("id"), objet.get("name"), int(quantite), qualite, icone, icone_url,
             json.dumps(composants, ensure_ascii=False))
 
 
 def completer_recettes(version_roster=""):
-    """Lit les fiches des recettes connues pas encore en cache (une recette ne change pas) puis
-    télécharge les icônes manquantes dans <dossier de la base>/icones/."""
+    """Relit à chaque lecture des métiers les fiches de toutes les recettes de fabrication connues (v1.19.3 :
+    Blizzard change des composants sans changer de version statique, ex. Flacon des Titans 30/10 → 20/6 ;
+    une fiche illisible garde sa version en cache), puis télécharge les icônes manquantes dans
+    <dossier de la base>/icones/."""
     with db() as con:  # recettes des métiers de fabrication seulement (pas les fontes du minage…)
-        ids = sorted({r[0] for r in con.execute("""SELECT recette, metier FROM recettes_connues
-                      WHERE recette NOT IN (SELECT id FROM recettes)""") if fabrication(r[1])})
+        ids = sorted({r[0] for r in con.execute("SELECT recette, metier FROM recettes_connues") if fabrication(r[1])})
+        cache = {r["id"]: dict(r) for r in con.execute("SELECT * FROM recettes")}
     versions = list(dict.fromkeys([BNET_VERSION_STATIC, version_roster]))
     with ThreadPoolExecutor(BNET_PARALLELE) as pool:
-        fiches = [f for f in pool.map(lambda i: lire_recette(i, versions), ids) if f]
+        fiches = [f for f in pool.map(lambda i: lire_recette(i, versions, cache.get(i)), ids) if f]
+    changees = [f[1] for f in fiches if f[0] in cache and json.loads(f[8]) != json.loads(cache[f[0]]["composants"] or "[]")]
+    if changees:
+        print(f"Recettes : composants modifiés ({len(changees)}) : {', '.join(changees[:10])}", flush=True)
     with db() as con:
         con.executemany("INSERT OR REPLACE INTO recettes VALUES(?,?,?,?,?,?,?,?,?)", fiches)
         icones = {r[0]: r[1] for r in con.execute("SELECT DISTINCT icone, icone_url FROM recettes WHERE icone IS NOT NULL")}

@@ -283,7 +283,10 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `HEURE_METIERS` = 5 h, `reglages.metiers_lus`) → `lancer_metiers()` (thread, `_verrou_metiers` ; `METIERS_EN_FOND
   = False` dans les tests) → `rafraichir_metiers()` : roster + `/professions` en parallèle, `enregistrer_metiers()`
   (photo : hors roster supprimé, profil 404 gardé, sinon remplacé), `completer_recettes()` (fiches des
-  recettes de fabrication absentes du cache `recettes`, jamais relues, puis icônes manquantes dans
+  recettes de fabrication **relues à chaque lecture** (v1.19.3 ; avant : fiches absentes du cache seulement, jamais relues ;
+  vu par Gaël le 13/12 : Flacon des Titans 30/10 sur le site, 20/6 dans l'API, toujours `static-1.60.1_70399` → Blizzard
+  change les composants sans changer de version statique), qualité de l'objet et icône reprises du cache (`lire_recette(…, connue)`),
+  fiche en échec gardée, recettes modifiées notées dans le journal (« Recettes : composants modifiés »), puis icônes manquantes dans
   `<dossier de la base>/icones/<file_data_id>.jpg`, route `/icone/<id>.jpg`, cache 30 j ; icône absente du
   disque = pas d'`<img>`, `icones_presentes()`). Tables `metiers(nom, metier, nom_api, type, competence,
   maximum, maj)`, `recettes_connues(nom, recette, metier, nom_api)` (vidées par `reinitialiser()`, dans
@@ -387,7 +390,10 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `external_hostname` = `ha.gawel.be`). Modifiable via `ha_manage_app(options=…)` en renvoyant
   **toute** la liste `additional_hosts`, puis redémarrage (le connecteur coupe ~1 min, normal).
 
-## État au 12 décembre 2026 (v1.19.2 déployée)
+## État au 13 décembre 2026 (v1.19.2 déployée, v1.19.3 en attente)
+- ⏳ v1.19.3 : composants des recettes relus chaque jour (voir *Serveur*, Métiers). Rejouée contre l'API sur le Flacon des
+  Titans (cache 30/10 → 20/6). Au déploiement : « Relire les métiers » dans l'admin (sinon relecture à 5 h), vérifier le
+  journal (« Recettes : composants modifiés ») et le Flacon des Titans sur `/metiers` (20 Gromsang, 6 Huiles).
 - ✅ v1.19.2 (mergée le 12/12, PR #54) : raids de Forever. Rapports d'exemple fournis par Gaël le 12/12 (`b2FQ6BPqMRLGjZXr` Barrow Deeps,
   `XK6vAzBt8Rhg39jr` Hyjal Summit, autres guildes) : boss inconnus de la table (ids ≠ Classic) → « Instance inconnue ».
   Ajout des deux raids à `_BOSS` / `INSTANCES` et repli sur la zone du rapport ; rejoué contre l'API WCL sur les deux
