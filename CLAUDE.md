@@ -330,6 +330,17 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   Discord (`detail_raid(..., avec_loots)`, `raids_perso()`). Gabarits `RAIDS_PAGE`, `RAID_PAGE` (`<base href="../">`,
   macros `RECETTE` réutilisées pour les objets, `WOWHEAD_JS`) ; bloc `#raids` de la fiche ; lien « Raids » dans `ENTETE`.
   Saisie des loots : 5 lignes (`objet` = lien Wowhead `item=<id>` ou id, `id_objet()`), une ligne invalide annule tout.
+  Import RCLootCouncil (v1.23.0, export du 13/12 fourni par Gaël) : action `importer_rclc` (`<details class="rclc">` sous la
+  saisie, rouvert après une erreur), `importer_rclc()` / `analyser_rclc()` : JSON = liste d'attributions (`player`, `itemID`,
+  `date` « 2026/12/13 » + `time`, `id` « 1797200851-6 », `response`, `instance` « Hyjal Summit-20 Player » → `INSTANCE_RCLC`
+  retire le suffixe, `boss` anglais, « Unknown » hors boss, `note`). Gardés : même instance (sauf raid « Instance inconnue »),
+  du jour du raid 00:00 au lendemain 12:00, **épiques seulement** (demandé par Gaël : `QUALITES_RCLC` = EPIC, LEGENDARY ; l'export
+  ne donne pas la qualité → `lire_objet()` de chaque objet, qualité inconnue = ignoré, recoller plus tard) ; doublon = `loots.rclc` (colonne ajoutée par `init_db()`) déjà présent dans le raid
+  ou même (objet, receveur). `boss_rclc()` : nom identique (`normaliser()`) parmi les boss du raid puis de `BOSS` pour
+  l'instance, sinon même premier mot (≥ 4 lettres, candidat unique ; vu : « Sylvestris and Stormwraith » ↔ WCL « Sylvestris
+  Dusksong »), sinon nom RCLC. `reponse_rclc()` : motifs `REPONSES_RCLC` (réponses anglaises, personnalisables dans RCLC ;
+  `isAwardReason` « Banking » → `banque`). `REPONSES` gagne `mainspec`, `mineur` (« Petite amélioration »), `banque`.
+  Les receveurs ne sont pas ajoutés aux participants. Pas d'aperçu avant validation (le message donne les ignorés).
   Nom des objets (v1.19.1) : fiche Blizzard absente pour des objets propres à Forever (278992 en 404, icône en 200) →
   `wowhead_objet()` = `nether.wowhead.com/forever/fr/tooltip/item/{id}?locale=2` (JSON `name`, `quality` 0–5 →
   `QUALITES_WOWHEAD` ; nom non traduit entre crochets, « [Barrow Bastion] », crochets retirés ; id inconnu → 404).
@@ -422,7 +433,10 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `external_hostname` = `ha.gawel.be`). Modifiable via `ha_manage_app(options=…)` en renvoyant
   **toute** la liste `additional_hosts`, puis redémarrage (le connecteur coupe ~1 min, normal).
 
-## État au 13 décembre 2026 (v1.19.2 déployée, v1.19.3, v1.20.0, v1.21.0 et v1.22.0 en attente)
+## État au 13 décembre 2026 (v1.19.2 déployée, v1.19.3, v1.20.0, v1.21.0, v1.22.0 et v1.23.0 en attente)
+- ⏳ v1.23.0 : import des loots RCLootCouncil (voir *Serveur*, Raids), demandé par Gaël le 13/12 avec l'export du raid Hyjal
+  du soir (11 attributions). Test `test_import_rclootcouncil`, rendu vérifié en local. Au déploiement : coller l'export sur la
+  page du raid Hyjal du 13/12 (créé à la date du raid), vérifier les 11 loots et que recoller n'ajoute rien.
 - ⏳ v1.22.0 : réorganisation de la navigation (voir *Serveur*, Navigation), proposée et maquettée avec Gaël le 13/12
   (choix par défaut retenus : pages Membres et Progression séparées, Métiers visible avec cadenas, « Envoyer mes données »
   dans le menu du compte et le pied de page, admin en onglets). Vérifiée en local (données d'exemple, Playwright 1280 et 390 px :
@@ -671,9 +685,7 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
    sinon clé en MP ou nouveau pseudo).
 9. Plus tard : sauvegarde nuitière de `/export.json` par Home Assistant.
 10. Plus tard : notification HA (en plus de Discord) quand un membre passe 60.
-11. Raids, suite (v1.19.0) : import RCLootCouncil (CSV/JSON collé, rattaché au raid de même instance et même jour
-    avec marge autour de minuit, aperçu avant validation, pas de doublon joueur + horodatage + objet ; vérifier si
-    RCLC exporte les noms d'instance / boss en français) ; liste automatique des rapports de la guilde quand l'API WCL
+11. Raids, suite : ~~import RCLootCouncil~~ (v1.23.0, JSON seulement ; CSV et aperçu avant validation si besoin) ; liste automatique des rapports de la guilde quand l'API WCL
     Forever répondra ; statistiques de présence (% des raids, par joueur via `proprietaires`) et de loots ; noms français
     des raids et boss de Forever quand une source les donnera (Wowhead, journal Blizzard).
 12. Idées en attente : maquette

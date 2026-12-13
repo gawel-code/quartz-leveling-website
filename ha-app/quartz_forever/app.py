@@ -215,6 +215,8 @@ def init_db():
             con.execute("ALTER TABLE comptes ADD COLUMN battletag TEXT")  # v1.5.0 : lu sur Discord
         if "battletag_saisi" not in colonnes:
             con.execute("ALTER TABLE comptes ADD COLUMN battletag_saisi TEXT")  # v1.5.1 : saisi sur /moi
+        if "rclc" not in {c[1] for c in con.execute("PRAGMA table_info(loots)")}:
+            con.execute("ALTER TABLE loots ADD COLUMN rclc TEXT")  # v1.23.0 : id de l'attribution RCLootCouncil
 
 
 # ---------- Discord ----------
@@ -1335,7 +1337,14 @@ BOSS = {eid: (instance, nom) for instance, boss in _BOSS.items() for eid, nom in
 TAILLE_RAID = 10  # combats à moins de 10 joueurs (donjons) ignorés
 CLASSES_WCL = {"Warrior": "Guerrier", "Mage": "Mage", "Priest": "Prêtre", "Rogue": "Voleur", "Druid": "Druide",
                "Hunter": "Chasseur", "Warlock": "Démoniste", "Paladin": "Paladin", "Shaman": "Chaman"}
-REPONSES = {"bis": "BiS", "upgrade": "Upgrade", "offspec": "Offspec", "desenchant": "Désenchant", "autre": "Autre"}
+REPONSES = {"bis": "BiS", "mainspec": "Mainspec", "upgrade": "Upgrade", "mineur": "Petite amélioration", "offspec": "Offspec",
+            "banque": "Banque", "desenchant": "Désenchant", "autre": "Autre"}
+# Réponses de RCLootCouncil (anglais, personnalisables) → REPONSES ; premier motif trouvé dans le texte normalisé.
+REPONSES_RCLC = [("bis", "bis"), ("minor", "mineur"), ("mineur", "mineur"), ("main", "mainspec"), ("need", "mainspec"),
+                 ("upgrade", "upgrade"), ("off", "offspec"), ("greed", "offspec"), ("bank", "banque"), ("banque", "banque"),
+                 ("disenchant", "desenchant"), ("desenchant", "desenchant")]
+QUALITES_RCLC = ("EPIC", "LEGENDARY")  # seuls les loots épiques (ou mieux) sont importés de RCLootCouncil
+INSTANCE_RCLC = re.compile(r"-\d+ Player$")  # « Hyjal Summit-20 Player » → « Hyjal Summit »
 TRASH = "Trash"
 CODE_RAPPORT = re.compile(r"(?:reports/)?([A-Za-z0-9]{16})(?:[/?#]|$)")
 LIEN_OBJET = re.compile(r"item[=/](\d+)|^\s*(\d{1,7})\s*$")
@@ -1611,6 +1620,98 @@ def id_objet(texte):
     return int(m.group(1) or m.group(2)) if m else None
 
 
+def reponse_rclc(texte):
+    t = normaliser(texte)
+    return next((cle for motif, cle in REPONSES_RCLC if motif in t), "autre")
+
+
+def boss_rclc(nom, candidats):
+    """Boss d'un loot RCLootCouncil → nom d'un boss du raid ou de l'instance : identique (casse et accents ignorés),
+    sinon même premier mot (« Sylvestris and Stormwraith » → « Sylvestris Dusksong ») ; « Unknown » → Trash."""
+    nom = nom_libre(nom, 60)
+    if normaliser(nom) in ("", "unknown", "inconnu"):
+        return TRASH
+    for c in candidats:
+        if normaliser(c) == normaliser(nom):
+            return c
+    mot = normaliser(nom).split()[0]
+    proches = [c for c in candidats if normaliser(c).split()[:1] == [mot]]
+    return proches[0] if len(mot) >= 4 and len(proches) == 1 else nom
+
+
+def analyser_rclc(texte):
+    """Export JSON de RCLootCouncil (liste d'attributions) → liste de dict ; None si le texte n'en est pas un."""
+    try:
+        donnees = json.loads(texte or "")
+    except ValueError:
+        return None
+    if isinstance(donnees, dict):
+        donnees = [donnees]
+    if not isinstance(donnees, list):
+        return None
+    res = []
+    for e in donnees:
+        if not isinstance(e, dict):
+            continue
+        try:
+            quand = datetime.datetime.strptime(f"{e.get('date', '')} {e.get('time', '')}", "%Y/%m/%d %H:%M:%S")
+        except ValueError:
+            quand = None
+        res.append({"id": str(e.get("id") or "")[:40] or None, "objet": id_objet(str(e.get("itemID") or "")),
+                    "receveur": nom_libre(str(e.get("player") or "")), "boss": str(e.get("boss") or ""),
+                    "instance": INSTANCE_RCLC.sub("", str(e.get("instance") or "")).strip(),
+                    "reponse": reponse_rclc(e.get("response")), "note": nom_libre(str(e.get("note") or ""), 100), "quand": quand})
+    return res
+
+
+def importer_rclc(con, rid, texte, auteur):
+    """Loots épiques d'un export RCLootCouncil rattachés au raid : même instance (sauf raid à l'instance inconnue), du
+    jour du raid à midi le lendemain ; qualité lue par lire_objet() (inconnue = ignoré) ; une attribution déjà importée (id RCLC) ou déjà saisie (objet + receveur) est
+    ignorée. → (message, classe)."""
+    entrees = analyser_rclc(texte)
+    if not entrees:
+        return "Export RCLootCouncil illisible : colle le JSON exporté (liste entre crochets).", "err"
+    raid = con.execute("SELECT date, instance FROM raids WHERE id=?", (rid,)).fetchone()
+    debut = datetime.datetime.fromisoformat(raid["date"]).replace(hour=0, minute=0, second=0)
+    fin = debut + datetime.timedelta(days=1, hours=12)
+    candidats = [r[0] for r in con.execute("SELECT nom FROM raid_boss WHERE raid=?", (rid,))]
+    candidats += [n for i, n in BOSS.values() if i == raid["instance"] and n not in candidats]
+    deja = {r["rclc"] for r in con.execute("SELECT rclc FROM loots WHERE raid=? AND rclc IS NOT NULL", (rid,))}
+    saisis = {(r["objet"], normaliser(r["receveur"])) for r in con.execute("SELECT objet, receveur FROM loots WHERE raid=?", (rid,))}
+    a_ajouter, doublons, hors_raid, invalides = [], 0, 0, 0
+    for e in entrees:
+        if not e["objet"] or not e["receveur"]:
+            invalides += 1
+        elif (raid["instance"] != INSTANCE_INCONNUE and e["instance"] and normaliser(e["instance"]) != normaliser(raid["instance"])) \
+                or (e["quand"] and not debut <= e["quand"] < fin):
+            hors_raid += 1
+        elif (e["id"] and e["id"] in deja) or (e["objet"], normaliser(e["receveur"])) in saisis:
+            doublons += 1
+        else:
+            deja.add(e["id"])
+            saisis.add((e["objet"], normaliser(e["receveur"])))
+            a_ajouter.append((rid, e["objet"], boss_rclc(e["boss"], candidats), e["receveur"], e["reponse"], e["note"] or None,
+                              auteur, maintenant(), e["id"]))
+    con.commit()  # lire_objet() ouvre sa propre connexion
+    qualites = {id_: lire_objet(id_)["qualite"] for id_ in dict.fromkeys(l[1] for l in a_ajouter)}
+    pas_epiques = sum(1 for l in a_ajouter if qualites[l[1]] and qualites[l[1]] not in QUALITES_RCLC)
+    inconnues = sum(1 for l in a_ajouter if not qualites[l[1]])
+    a_ajouter = [l for l in a_ajouter if qualites[l[1]] in QUALITES_RCLC]
+    ignores = doublons + hors_raid + invalides + pas_epiques + inconnues
+    details = [f"{n} {t}" for n, t in ((pas_epiques, "pas épique" + ("s" if pas_epiques > 1 else "")),
+                                        (inconnues, "de qualité inconnue"),
+                                        (doublons, "déjà présent" + ("s" if doublons > 1 else "")),
+                                        (hors_raid, "d'un autre raid ou d'un autre jour"),
+                                        (invalides, "sans objet ou receveur")) if n]
+    if not a_ajouter:
+        return "Aucun loot importé" + (f" ({', '.join(details)})." if details else "."), "err"
+    con.executemany("""INSERT INTO loots(raid, objet, boss, receveur, reponse, note, saisi_par, date, rclc)
+                       VALUES(?,?,?,?,?,?,?,?,?)""", a_ajouter)
+    n = len(a_ajouter)
+    return f"{n} loot{'s' if n > 1 else ''} importé{'s' if n > 1 else ''} depuis RCLootCouncil" + \
+        (f" ({', '.join(details)} ignoré{'s' if ignores > 1 else ''})." if details else "."), "ok"
+
+
 def objet_affiche(o, icones):
     qualite = o["qualite"] or "COMMON"
     return {"id": o["id"], "titre": f"[{o['nom'] or 'Objet n° ' + str(o['id'])}]", "couleur": QUALITES.get(qualite, "#ffffff"),
@@ -1808,7 +1909,7 @@ background:linear-gradient(100deg,var(--givre),var(--cristal) 55%,var(--cristal2
 .tag.live::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--vert);margin-right:6px;vertical-align:1px;box-shadow:0 0 6px var(--vert)}
 .cta,button{font-family:var(--f-titre);font-weight:600;font-size:.88rem;color:var(--nuit);background:linear-gradient(135deg,var(--givre),var(--cristal));
 padding:10px 16px;border:0;border-radius:12px;box-shadow:0 6px 24px rgba(95,216,245,.25);white-space:nowrap;cursor:pointer}
-a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--cristal);outline-offset:2px}
+a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--cristal);outline-offset:2px}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
 .stat{padding:16px 18px;display:flex;flex-direction:column;gap:2px}
 .stat b{font-family:var(--f-titre);font-size:1.9rem;font-weight:600;letter-spacing:-.02em}
@@ -1837,7 +1938,7 @@ background:linear-gradient(120deg,rgba(240,195,90,.12),rgba(240,195,90,.02) 60%)
 .vide{color:var(--pale);font-size:.82rem}
 @media (max-width:860px){.paliers{grid-template-columns:repeat(2,1fr)}}
 .barre-outils{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
-select,input{background:var(--nuit2);color:var(--texte);border:1px solid var(--trait);border-radius:10px;padding:8px 10px;font:500 .88rem var(--f-corps)}
+select,input,textarea{background:var(--nuit2);color:var(--texte);border:1px solid var(--trait);border-radius:10px;padding:8px 10px;font:500 .88rem var(--f-corps)}
 .table-wrap{overflow-x:auto}
 table{width:100%;border-collapse:collapse;min-width:640px}
 th,td{padding:10px 12px;text-align:left;font-size:.88rem;white-space:nowrap}
@@ -2052,6 +2153,8 @@ border:1px solid color-mix(in srgb,var(--c) 35%,transparent);border-radius:999px
 .bloc form.suppr{position:absolute;top:10px;right:10px}
 .artisan form{margin:0}.artisan .retirer{width:18px;height:18px;font-size:.75rem;border-radius:6px}
 .bloc form.ajout-boss input[name=nom]{flex:1 1 220px;min-width:0}
+details.rclc{margin-top:14px}details.rclc summary{cursor:pointer;font-weight:600}
+details.rclc textarea{width:100%;box-sizing:border-box;font:500 .78rem ui-monospace,monospace;resize:vertical}
 .case{display:inline-flex;align-items:center;gap:6px;font-size:.88rem;color:var(--doux)}
 .bloc .case label{display:inline;font-weight:500}
 </style>
@@ -3326,7 +3429,13 @@ RAID_PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <td><input name="receveur" list="liste-persos" aria-label="Receveur"></td>
 <td><select name="reponse" aria-label="Réponse">{% for k, v in reponses.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></td>
 <td><input name="note" maxlength="100" aria-label="Note"></td></tr>{% endfor %}
-</tbody></table></div><div><button type="submit">Enregistrer les loots</button></div></form>{% endif %}
+</tbody></table></div><div><button type="submit">Enregistrer les loots</button></div></form>
+<details class="rclc"{% if rclc_ouvert %} open{% endif %}><summary>Importer depuis RCLootCouncil</summary>
+<form method="post"><input type="hidden" name="action" value="importer_rclc">
+<p class="aide">Dans le jeu : <code>/rc history</code> → filtrer sur le raid → Exporter au format <b>JSON</b>, puis coller ici.
+Seuls les loots <b>épiques</b> de cette instance, du jour du raid, sont repris ; un loot déjà présent n'est pas ajouté deux fois.</p>
+<textarea name="rclc" rows="6" required placeholder='[{"player":"…","itemID":…,"boss":"…","response":"…"}]' aria-label="Export RCLootCouncil (JSON)"></textarea>
+<div><button type="submit">Importer les loots</button></div></form></details>{% endif %}
 {% elif discord_actif %}<p class="vide"><a href="{{ url_connexion() }}">Connecte-toi avec Discord</a> pour voir les loots.</p>{% endif %}
 </section>
 
@@ -3436,6 +3545,8 @@ def modifier_raid(con, rid, action, form, auteur):
             lire_objet(l[1])
         con.executemany("INSERT INTO loots(raid, objet, boss, receveur, reponse, note, saisi_par, date) VALUES(?,?,?,?,?,?,?,?)", a_ajouter)
         return f"{len(a_ajouter)} loot{'s' if len(a_ajouter) > 1 else ''} enregistré{'s' if len(a_ajouter) > 1 else ''}.", "ok"
+    if action == "importer_rclc":
+        return importer_rclc(con, rid, form.get("rclc", ""), auteur)
     if action == "supprimer_loot":
         con.execute("DELETE FROM loots WHERE raid=? AND id=?", (rid, form.get("loot", "")))
         return "Loot supprimé.", "ok"
@@ -3449,7 +3560,7 @@ def modifier_raid(con, rid, action, form, auteur):
 
 @app.route("/raids/<int:rid>", methods=["GET", "POST"])
 def route_raid(rid):
-    message, classe = None, "ok"
+    message, classe, rclc_ouvert = None, "ok", False
     with db() as con:
         ids = [r[0] for r in con.execute("SELECT DISTINCT objet FROM loots WHERE raid=?", (rid,))]
     completer_objets(ids)
@@ -3460,6 +3571,7 @@ def route_raid(rid):
             if not peut_editer_raids():
                 abort(403)
             message, classe = modifier_raid(con, rid, request.form.get("action"), request.form, session["discord"]["nom"])
+            rclc_ouvert = request.form.get("action") == "importer_rclc" and classe == "err"
             if message == "supprime":
                 con.commit()
                 return redirect("../raids")
@@ -3471,7 +3583,7 @@ def route_raid(rid):
     return render_template_string(RAID_PAGE, guilde=NOM_GUILDE, titre=f"{d['raid']['instance']} — {date_courte(d['raid']['date'])}",
                                   date_courte=date_courte, editeur=editeur, connecte=connecte, message=message, classe=classe,
                                   reponses=REPONSES, instances=INSTANCES, noms_persos=noms_persos,
-                                  boss_instance=boss_instance, **d), 400 if classe == "err" else 200
+                                  boss_instance=boss_instance, rclc_ouvert=rclc_ouvert, **d), 400 if classe == "err" else 200
 
 
 @app.route("/export.json")
