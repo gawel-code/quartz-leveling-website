@@ -334,7 +334,8 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   saisie, rouvert après une erreur), `importer_rclc()` / `analyser_rclc()` : JSON = liste d'attributions (`player`, `itemID`,
   `date` « 2026/12/13 » + `time`, `id` « 1797200851-6 », `response`, `instance` « Hyjal Summit-20 Player » → `INSTANCE_RCLC`
   retire le suffixe, `boss` anglais, « Unknown » hors boss, `note`). Gardés : même instance (sauf raid « Instance inconnue »),
-  du jour du raid 00:00 au lendemain 12:00 ; doublon = `loots.rclc` (colonne ajoutée par `init_db()`) déjà présent dans le raid
+  du jour du raid 00:00 au lendemain 12:00, **épiques seulement** (demandé par Gaël : `QUALITES_RCLC` = EPIC, LEGENDARY ; l'export
+  ne donne pas la qualité → `lire_objet()` de chaque objet, qualité inconnue = ignoré, recoller plus tard) ; doublon = `loots.rclc` (colonne ajoutée par `init_db()`) déjà présent dans le raid
   ou même (objet, receveur). `boss_rclc()` : nom identique (`normaliser()`) parmi les boss du raid puis de `BOSS` pour
   l'instance, sinon même premier mot (≥ 4 lettres, candidat unique ; vu : « Sylvestris and Stormwraith » ↔ WCL « Sylvestris
   Dusksong »), sinon nom RCLC. `reponse_rclc()` : motifs `REPONSES_RCLC` (réponses anglaises, personnalisables dans RCLC ;

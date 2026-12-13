@@ -1343,6 +1343,7 @@ REPONSES = {"bis": "BiS", "mainspec": "Mainspec", "upgrade": "Upgrade", "mineur"
 REPONSES_RCLC = [("bis", "bis"), ("minor", "mineur"), ("mineur", "mineur"), ("main", "mainspec"), ("need", "mainspec"),
                  ("upgrade", "upgrade"), ("off", "offspec"), ("greed", "offspec"), ("bank", "banque"), ("banque", "banque"),
                  ("disenchant", "desenchant"), ("desenchant", "desenchant")]
+QUALITES_RCLC = ("EPIC", "LEGENDARY")  # seuls les loots épiques (ou mieux) sont importés de RCLootCouncil
 INSTANCE_RCLC = re.compile(r"-\d+ Player$")  # « Hyjal Summit-20 Player » → « Hyjal Summit »
 TRASH = "Trash"
 CODE_RAPPORT = re.compile(r"(?:reports/)?([A-Za-z0-9]{16})(?:[/?#]|$)")
@@ -1664,8 +1665,8 @@ def analyser_rclc(texte):
 
 
 def importer_rclc(con, rid, texte, auteur):
-    """Loots d'un export RCLootCouncil rattachés au raid : même instance (sauf raid à l'instance inconnue), du jour
-    du raid à midi le lendemain ; une attribution déjà importée (id RCLC) ou déjà saisie (objet + receveur) est
+    """Loots épiques d'un export RCLootCouncil rattachés au raid : même instance (sauf raid à l'instance inconnue), du
+    jour du raid à midi le lendemain ; qualité lue par lire_objet() (inconnue = ignoré) ; une attribution déjà importée (id RCLC) ou déjà saisie (objet + receveur) est
     ignorée. → (message, classe)."""
     entrees = analyser_rclc(texte)
     if not entrees:
@@ -1691,19 +1692,24 @@ def importer_rclc(con, rid, texte, auteur):
             saisis.add((e["objet"], normaliser(e["receveur"])))
             a_ajouter.append((rid, e["objet"], boss_rclc(e["boss"], candidats), e["receveur"], e["reponse"], e["note"] or None,
                               auteur, maintenant(), e["id"]))
-    details = [f"{n} {t}" for n, t in ((doublons, "déjà présent" + ("s" if doublons > 1 else "")),
+    con.commit()  # lire_objet() ouvre sa propre connexion
+    qualites = {id_: lire_objet(id_)["qualite"] for id_ in dict.fromkeys(l[1] for l in a_ajouter)}
+    pas_epiques = sum(1 for l in a_ajouter if qualites[l[1]] and qualites[l[1]] not in QUALITES_RCLC)
+    inconnues = sum(1 for l in a_ajouter if not qualites[l[1]])
+    a_ajouter = [l for l in a_ajouter if qualites[l[1]] in QUALITES_RCLC]
+    ignores = doublons + hors_raid + invalides + pas_epiques + inconnues
+    details = [f"{n} {t}" for n, t in ((pas_epiques, "pas épique" + ("s" if pas_epiques > 1 else "")),
+                                        (inconnues, "de qualité inconnue"),
+                                        (doublons, "déjà présent" + ("s" if doublons > 1 else "")),
                                         (hors_raid, "d'un autre raid ou d'un autre jour"),
                                         (invalides, "sans objet ou receveur")) if n]
     if not a_ajouter:
         return "Aucun loot importé" + (f" ({', '.join(details)})." if details else "."), "err"
-    con.commit()  # lire_objet() ouvre sa propre connexion
-    for id_ in dict.fromkeys(l[1] for l in a_ajouter):
-        lire_objet(id_)
     con.executemany("""INSERT INTO loots(raid, objet, boss, receveur, reponse, note, saisi_par, date, rclc)
                        VALUES(?,?,?,?,?,?,?,?,?)""", a_ajouter)
     n = len(a_ajouter)
     return f"{n} loot{'s' if n > 1 else ''} importé{'s' if n > 1 else ''} depuis RCLootCouncil" + \
-        (f" ({', '.join(details)} ignoré{'s' if doublons + hors_raid + invalides > 1 else ''})." if details else "."), "ok"
+        (f" ({', '.join(details)} ignoré{'s' if ignores > 1 else ''})." if details else "."), "ok"
 
 
 def objet_affiche(o, icones):
@@ -3427,7 +3433,7 @@ RAID_PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <details class="rclc"{% if rclc_ouvert %} open{% endif %}><summary>Importer depuis RCLootCouncil</summary>
 <form method="post"><input type="hidden" name="action" value="importer_rclc">
 <p class="aide">Dans le jeu : <code>/rc history</code> → filtrer sur le raid → Exporter au format <b>JSON</b>, puis coller ici.
-Seuls les loots de cette instance, du jour du raid, sont repris ; un loot déjà présent n'est pas ajouté deux fois.</p>
+Seuls les loots <b>épiques</b> de cette instance, du jour du raid, sont repris ; un loot déjà présent n'est pas ajouté deux fois.</p>
 <textarea name="rclc" rows="6" required placeholder='[{"player":"…","itemID":…,"boss":"…","response":"…"}]' aria-label="Export RCLootCouncil (JSON)"></textarea>
 <div><button type="submit">Importer les loots</button></div></form></details>{% endif %}
 {% elif discord_actif %}<p class="vide"><a href="{{ url_connexion() }}">Connecte-toi avec Discord</a> pour voir les loots.</p>{% endif %}
