@@ -5,7 +5,7 @@ Site public de progression de la guilde **Quartz Forever** (Horde, serveur PvE) 
 classement des membres, tableau d'honneur des paliers, classement des morts, fil d'activité, annonces Discord
 et, pour les membres connectés, les métiers et recettes connues de la guilde.
 
-**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.21.0
+**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.22.0
 
 ## Fonctionnement
 
@@ -50,7 +50,15 @@ WoW + addon GuildExport ──► GuildExport.lua (SavedVariables, écrit à la 
   écrasée par `?`. Envoyer un vieux fichier ne fait rien régresser.
 - **Dates réelles** : quand l'addon fournit l'heure d'une montée de niveau, c'est elle qui
   compte (la plus ancienne connue gagne, jamais dans le futur) ; sinon, l'heure de réception.
-- **Courbe de progression** (accueil) : du 4 novembre au 1ᵉʳ janvier au minimum (l'axe s'allonge
+- **Navigation** (v1.22.0) : une barre commune à toutes les pages : Accueil, Raids, Membres, Progression,
+  Métiers (cadenas tant qu'on n'est pas connecté ; absent si la connexion Discord est désactivée), Statistiques ;
+  à droite, le menu du compte (Mon compte, Envoyer mes données, Administration pour les admins, Déconnexion)
+  ou « Connexion Discord ». La bannière n'apparaît que sur l'accueil ; ailleurs, barre compacte, titre de page
+  et fil d'Ariane sur une fiche ou un raid. Sur téléphone, les onglets défilent et le compte est un avatar.
+  L'accueil montre la progression en raid, quatre chiffres clés, le **fil d'activité** (montées de niveau,
+  premières victoires sur un boss, bilans de raid, loots pour les membres connectés ; les montées occupent au
+  plus la moitié du fil) et des raccourcis vers les autres pages.
+- **Courbe de progression** (page Progression) : du 4 novembre au 1ᵉʳ janvier au minimum (l'axe s'allonge
   ensuite tout seul), jour après jour : niveau moyen, plage où se trouvent 50 % des membres (Q1–Q3)
   et plus haut niveau ; les personnages du membre connecté y sont tracés à la couleur de leur classe.
   Survol : tous les chiffres du jour ; « Voir les données » : le tableau.
@@ -91,7 +99,7 @@ WoW + addon GuildExport ──► GuildExport.lua (SavedVariables, écrit à la 
 - **Mules et banques** : dans `/admin`, un personnage peut être exclu de la progression (mule,
   banque, autre) : il sort du classement, du tableau d'honneur, des annonces, du récap et de la
   courbe ; ses niveaux restent enregistrés et « Réintégrer » lui rend ses paliers, sans annonce.
-- **Contributeurs** : la page d'accueil met en avant les 3 membres qui ont signalé le plus de
+- **Contributeurs** : la page Statistiques (`/stats`) met en avant les 3 membres qui ont signalé le plus de
   montées de niveau (premier envoi à les apprendre au site), puis le plus d'envois ; la liste
   complète (envois, persos lus, dernier envoi) est dans `/admin`. La collecte serveur ne compte pas.
 - **Classement** : par niveau puis, à niveau égal, par **ordre d'arrivée** à ce niveau (date réelle de
@@ -138,7 +146,10 @@ Flask + SQLite, servi par gunicorn (1 worker) sur le port 8080.
 
 | Route | Accès | Rôle |
 |---|---|---|
-| `GET /` | public | progression en raid, classement, tableau d'honneur, classement des morts, fil d'activité |
+| `GET /` | public | accueil : bannière, progression en raid, chiffres clés, fil d'activité (montées de niveau, premières victoires sur un boss, raids ; loots pour les membres connectés), raccourcis vers les autres pages |
+| `GET /membres` | public | classement des personnages (filtre par classe, rang, @joueur), lien vers chaque fiche |
+| `GET /progression` | public | courbe de la guilde, tableau d'honneur (Panthéon du 60, top 3 par palier), dernières montées de niveau |
+| `GET /stats` | public | classement des morts, meilleurs contributeurs |
 | `GET /icone/boss/<id>.jpg` | public | portrait d'un boss des raids connus (téléchargé une fois chez Warcraft Logs ; 404 si indisponible) |
 | `GET /perso/<nom>` | public | fiche d'un personnage (404 si inconnu ou exclu) ; bloc « Métiers » pour les membres connectés |
 | `GET /metiers` | session Discord | recettes connues dans la guilde, par métier (sinon redirection vers la connexion Discord ; 404 si la connexion Discord est désactivée) |
@@ -151,7 +162,7 @@ Flask + SQLite, servi par gunicorn (1 worker) sur le port 8080.
 | `GET/POST /recap` | `?token=` | publie le récapitulatif sur Discord (progressions sur 12 h ; `{"ok": true, "envoye": false}` si personne n'a progressé) |
 | `GET /connexion`, `/auth/discord/callback`, `/deconnexion` | public | connexion Discord (OAuth2, scopes `identify guilds.members.read connections`) ; les boutons pointent directement sur discord.com (ouverture de l'app Discord sur mobile si installée), `/connexion` reste une redirection équivalente |
 | `GET/POST /moi` | session Discord | relier son compte, afficher / régénérer sa clé |
-| `GET/POST /admin` | admin Discord | comptes reliés (délier), clés sans compte, relire les métiers, vider la progression |
+| `GET/POST /admin` | admin Discord | onglets : personnages ↔ joueurs (associer, exclure), rangs, comptes reliés (délier) et clés sans compte, contributeurs, maintenance (relire les métiers, vider la progression) |
 | `GET /export.json` | `?token=` | export complet de la base |
 | `POST /reinitialiser` | `?token=` | vide la base (copie de sauvegarde dans `guilde.db.avant-reset`) |
 
@@ -223,7 +234,7 @@ sculpte-vents » (Horde).
 `/profile/wow/character/{slug}/achievements/statistics` (une requête de plus par membre) et en garde
 la catégorie « Morts » : total, « Donjons et raids » (total et donjons à 5), « En extérieur »
 (noyade, chute…) ; la sous-catégorie « Résurrection » est ignorée. Un perso jamais mort n'a pas
-cette catégorie : 0. Un compteur ne baisse jamais (profil publié en retard). L'accueil affiche le
+cette catégorie : 0. Un compteur ne baisse jamais (profil publié en retard). La page Statistiques affiche le
 **classement des morts** (total, une colonne par catégorie, « Autres » = total − catégories, surtout
 les créatures en extérieur ; détail au survol du total), la fiche du perso le détail et sa place.
 Depuis la v1.18.0, les morts en **champs de bataille** (sous-catégorie « Champs de bataille » : goulet,
@@ -244,7 +255,7 @@ quotidienne, puis servies par le site ; tant qu'elles manquent, l'emblème dessi
 
 **Rangs de la guilde** (v1.10.0) : le roster de l'API et l'addon (≥ 1.3.0, table `GuildExportRangs`)
 donnent le numéro de rang de chaque membre (0 = maître de guilde, même numérotation), pas son nom. Les noms se définissent dans `/admin` (bloc « Rangs de la guilde ») ; le
-classement de la page d'accueil affiche une colonne « Rang » dès qu'un rang est connu (« Rang N »
+classement de la page Membres affiche une colonne « Rang » dès qu'un rang est connu (« Rang N »
 tant qu'il n'a pas de nom). Ces noms forment un référentiel : la remise à zéro ne les vide pas.
 Un fichier sans `GuildExportRangs` (addon < 1.3.0) garde le rang déjà connu ; sinon le dernier
 envoi ou la dernière collecte l'emporte.
@@ -286,6 +297,7 @@ pytest -q
 
 | Version | Changements |
 |---|---|
+| 1.22.0 | Navigation : barre commune à toutes les pages (Accueil, Raids, Membres, Progression, Métiers avec cadenas si déconnecté, Statistiques) et menu du compte (Mon compte, Envoyer mes données, Administration, Déconnexion) ; bannière sur l'accueil seulement, barre compacte et fil d'Ariane ailleurs ; l'ancienne page unique est découpée en Accueil, Membres, Progression et Statistiques ; fil d'activité mélangé sur l'accueil ; admin en onglets ; mise en page mobile (onglets défilants, menu du compte, fil sur deux lignes) |
 | 1.21.0 | Raids : les rangs de guilde 1, 2 et 3 (option `rangs_raid`) peuvent créer et modifier les raids, comme les admins et le rôle `discord_role_raid` |
 | 1.20.0 | Accueil : bloc « Progression en raid » en tête de page, Hyjal Summit et Barrow Deeps séparés, une case par boss (portrait en couleur si tué, en gris sinon ; nombre de kills, premier et dernier kill) ; portraits de Warcraft Logs servis par le site |
 | 1.19.3 | Métiers : composants des recettes relus chaque jour (Blizzard les modifie sans changer de version de l'API : Flacon des Titans affiché 30 Gromsang / 10 Huiles au lieu de 20 / 6) ; icônes et qualité des objets gardées en cache ; fiche illisible conservée ; recettes modifiées notées dans le journal |
