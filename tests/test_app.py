@@ -1134,7 +1134,7 @@ def test_icones_officielles_de_spe_et_de_classe(blizzard, monkeypatch):
     etat["spes"] = {"gawel-zugzug": arbres(("Protection", [5, 2]))}
     etat["panne"] = True  # API muette : rien de téléchargé
     envoyer(c, lua_dates([("Gawel Zugzug", 16)], {}))
-    assert "icone/" not in c.get("/").text
+    assert not re.search(r"icone/\d", c.get("/").text)  # icônes de boss (icone/boss/…) à part
     assert "<svg" in c.get("/perso/Gawel%20Zugzug").text.split('class="carte perso identite"')[1][:600]  # emblème maison
     etat["panne"] = False
     c.get("/collecter?token=tok")
@@ -1802,3 +1802,61 @@ def test_nom_d_objet_lu_sur_wowhead_si_la_fiche_blizzard_manque(raids_client):
     # Objet resté sans nom : relu à l'affichage du raid dès que Wowhead le connaît
     etat["wowhead"][18814] = ("Bottes de puissance arcanique", 4)
     assert "[Bottes de puissance arcanique]" in c.get("/raids/1").text
+
+
+def test_progression_des_raids_de_forever_sur_l_accueil(raids_client, monkeypatch):
+    """Bloc en tête de l'accueil : Hyjal Summit puis Barrow Deeps, un boss par carte (kills, 1ᵉʳ et dernier kill)."""
+    c, connecter, etat = raids_client
+    g = c.application.view_functions["index"].__globals__
+    raid10 = list(range(3, 13))
+    rapport = lambda debut, fights: {"startTime": debut, "zone": {"id": 3003, "name": "Barrow Deeps"},
+                                     "masterData": RAPPORT["masterData"], "fights": fights}
+    j2 = DEBUT + 2 * 86400000
+    etat["rapports"] = {
+        "A" * 16: rapport(DEBUT, [combat(1, 3491, "Chillhowl", False, 5, 3, raid10),
+                                  combat(2, 3491, "Chillhowl", True, 10, 3, raid10)]),
+        "B" * 16: rapport(j2, [combat(1, 253491, "Chillhowl", True, 10, 3, raid10),  # id WCL préfixé
+                               combat(2, 3484, "Amethrax", False, 20, 3, raid10)])}
+    connecter(ADMIN_ID)
+    for code in etat["rapports"]:
+        assert c.post("/raids", data={"action": "importer", "lien": code}).status_code == 200
+    # Boss saisi à la main dans un raid Hyjal (sans encounterID) : reconnu par son nom
+    c.post("/raids", data={"action": "creer", "date": "2026-12-12", "instance": "Hyjal Summit"})
+    rid = max(r["id"] for r in c.get("/export.json?token=tok").json["raids"])
+    c.post(f"/raids/{rid}", data={"action": "ajouter_boss", "nom": "the wild king", "tue": "1"})
+    with g["db"]() as con:
+        prog = g["progression_raids"](con)
+    assert [i["instance"] for i in prog] == ["Hyjal Summit", "Barrow Deeps"]
+    hyjal, barrow = prog
+    assert (hyjal["tues"], hyjal["total"], barrow["tues"], barrow["total"]) == (1, 13, 1, 8)
+    chill = barrow["boss"][0]
+    assert (chill["nom"], chill["kills"], chill["wipes"]) == ("Chillhowl", 2, 1)
+    assert chill["premier"][:10] == "2026-12-10" and chill["dernier"][:10] == "2026-12-12"
+    assert (barrow["boss"][1]["kills"], barrow["boss"][1]["wipes"]) == (0, 1)
+    page = c.get("/").text
+    assert page.index('id="progression-raids"') < page.index('class="stats"')
+    assert page.index("Hyjal Summit") < page.index("Barrow Deeps")
+    assert '<li class="boss tue" title="Chillhowl — 1 wipe">' in page and "1ᵉʳ : 10/12/2026" in page
+    assert "Dernier : 12/12/2026" in page and 'icone/boss/3491.jpg' in page and "Pas encore tué · 1 wipe" in page
+
+
+def test_icone_de_boss_telechargee_une_fois(client, monkeypatch, tmp_path):
+    g = client.application.view_functions["index"].__globals__
+    appels = []
+
+    def get(url, **kw):
+        appels.append(url)
+        return Reponse(None, 200 if "3491" in url else 403)
+    monkeypatch.setattr(g["requests"], "get", get)
+    Reponse.content = b"\xff\xd8jpeg"
+    Reponse.headers = {"content-type": "image/jpeg"}
+    try:
+        assert client.get("/icone/boss/3491.jpg").data == b"\xff\xd8jpeg"
+        assert client.get("/icone/boss/3491.jpg").status_code == 200
+        assert client.get("/icone/boss/3337.jpg").status_code == 404
+        assert client.get("/icone/boss/3337.jpg").status_code == 404  # échec mémorisé : pas de nouvel appel
+        assert client.get("/icone/boss/12345.jpg").status_code == 404  # boss inconnu : jamais demandé
+    finally:
+        del Reponse.content, Reponse.headers
+    assert appels == ["https://assets.rpglogs.com/img/warcraft/bosses/3491-icon.jpg",
+                      "https://assets.rpglogs.com/img/warcraft/bosses/3337-icon.jpg"]
