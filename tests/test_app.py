@@ -89,7 +89,7 @@ def test_pages_et_jeton(client):
 def test_page_remplie_et_logo(client):
     envoyer(client, LUA1)
     envoyer(client, LUA2)
-    r = client.get("/")
+    r = client.get("/progression")
     assert "Grommash" in r.text and "Panthéon du niveau 60" in r.text
     logo = client.get("/logo.png")
     assert logo.status_code == 200 and logo.mimetype == "image/png"
@@ -168,7 +168,7 @@ def test_annonces_paliers_et_niveaux(client, monkeypatch):
     envoyer(client, lua(("A", 60)))
     assert "niveau 59" in messages[0] and "niveau 60" in messages[1] and len(messages) == 2
     # le tableau d'honneur n'affiche que le top 3 du palier 10
-    page = client.get("/").text
+    page = client.get("/progression").text
     assert 'class="m m3"' in page and 'class="m m4"' not in page
 
 
@@ -322,7 +322,7 @@ def test_connexion_refusee_sans_role_ou_hors_serveur(discord_client):
     c, connecter = discord_client
     assert connecter(roles=["autre"]).status_code == 403
     assert connecter(sur_serveur=False).status_code == 403
-    assert "Connexion Discord" in c.get("/").text  # toujours déconnecté
+    assert 'class="cta sec connexion"' in c.get("/").text  # toujours déconnecté
 
 
 def test_etat_oauth_verifie(discord_client):
@@ -493,7 +493,7 @@ def test_mon_compte_et_deconnexion_dans_l_en_tete_de_toutes_les_pages(discord_cl
     c, connecter = discord_client
     for page in ("/", "/contribuer", "/moi"):
         html = c.get(page).text
-        assert 'discord.com/oauth2/authorize' in html and 'Connexion Discord</a>' in html and 'href="deconnexion"' not in html
+        assert 'discord.com/oauth2/authorize' in html and 'Connexion<span class="long"> Discord</span></a>' in html and 'href="deconnexion"' not in html
     connecter(ADMIN_ID)
     for page in ("/", "/contribuer", "/moi", "/admin"):
         entete = c.get(page).text.split("</header>")[0]
@@ -513,9 +513,9 @@ def test_persos_du_compte_wow_associes_a_l_envoi(discord_client):
     # Les entrées GuildExportMesPersos ne sont pas prises pour des personnages
     assert "Reroll" not in {p["nom"] for p in d["personnages"]}
     # Classement : Grommash affiche son joueur ; le lien Discord apparaît une fois le compte relié
-    assert '<span class="joueur">@Gael</span>' in c.get("/").text
+    assert '<span class="joueur">@Gael</span>' in c.get("/membres").text
     connecter(nick="Gael")
-    assert 'href="https://discord.com/users/42"' in c.get("/").text
+    assert 'href="https://discord.com/users/42"' in c.get("/membres").text
     r = c.get("/moi")
     assert "<b>Grommash</b>" in r.text and 'title="détecté par l&#39;addon">addon</span>' in r.text
 
@@ -529,7 +529,7 @@ def test_reclamer_et_retirer_un_personnage(discord_client):
     r = c.post("/moi", data={"action": "reclamer", "nom": "Zuljin"})
     assert "Zuljin est associé" in r.text and 'type="submit" name="nom" value="Zuljin"' not in r.text
     assert 'aria-label="Retirer Zuljin"' in r.text
-    assert '@Gael</a>' in c.get("/").text
+    assert '@Gael</a>' in c.get("/membres").text
     # Un autre joueur ne peut pas le prendre
     c.get("/deconnexion")
     connecter("43", nick="Thrall")
@@ -557,12 +557,12 @@ def test_perso_au_nom_du_pseudo_et_admin(discord_client, tmp_path):
     c, connecter = discord_client
     (tmp_path / "cles.txt").write_text("Gael:abc123\nMok:cle-mok\n", encoding="utf-8")
     envoyer(c, LUA_MES_PERSOS)
-    assert '<span class="joueur">@Mok</span>' in c.get("/").text  # même nom que le pseudo
+    assert '<span class="joueur">@Mok</span>' in c.get("/membres").text  # même nom que le pseudo
     connecter(ADMIN_ID, nick="Admin")
     r = c.get("/admin")
     assert "Reroll" in r.text and "détecté par l&#39;addon" in r.text
     c.post("/admin", data={"action": "dissocier", "nom": "Grommash"})
-    tableau = c.get("/admin").text.split("Personnages ↔ joueurs")[1].split("</table>")[0]
+    tableau = c.get("/admin").text.split('data-onglet="persos"')[1].split("</table>")[0]
     assert '<td class="nom">Grommash</td>' not in tableau and "même nom que le pseudo" in tableau  # Mok
     # La remise à zéro vide aussi les associations, mais garde les comptes et la session
     r = c.post("/admin", data={"action": "reinitialiser"})
@@ -610,13 +610,13 @@ def test_emblemes_de_classe(client):
 def test_meilleurs_contributeurs(discord_client, tmp_path):
     c, connecter = discord_client
     (tmp_path / "cles.txt").write_text("Gael:abc123\nThrall:t\nMok:m\nJaina:j\n", encoding="utf-8")
-    assert "Meilleurs contributeurs" not in c.get("/").text
+    assert "Meilleurs contributeurs" not in c.get("/stats").text
     envoyer(c, LUA1)                     # Gael : 2 montées
     envoyer(c, LUA2, "t")                # Thrall : 3 montées
     envoyer(c, LUA2, "m")                # Mok : 0 (déjà connu)
     envoyer(c, LUA2.replace("60", "60").replace("Mok;Tauren;Paladin;5", "Mok;Tauren;Paladin;6"), "j")  # Jaina : 1
     c.get("/collecter?token=tok")        # la collecte serveur ne compte pas
-    html = c.get("/").text.split("Meilleurs contributeurs")[1].split("</section>")[0]
+    html = c.get("/stats").text.split("Meilleurs contributeurs")[1].split("</section>")[0]
     assert html.index("Thrall") < html.index("Gael") < html.index("Jaina") and "Mok" not in html
     assert "<b class=\"num\">3</b> montées de niveau signalées · 1 envoi" in html
     connecter(ADMIN_ID, nick="Admin")
@@ -627,7 +627,7 @@ def test_meilleurs_contributeurs(discord_client, tmp_path):
 # ---------- Courbe de progression ----------
 def test_courbe_avant_le_lancement(client):
     envoyer(client, LUA2)
-    html = client.get("/").text
+    html = client.get("/progression").text
     assert 'id="donnees-courbe"' in html and "La courbe démarre le 4 novembre" in html
 
 
@@ -650,7 +650,7 @@ def test_courbe_series_quotidiennes(discord_client, monkeypatch):
     # Sur la page : les persos du joueur connecté sont dans les données de la courbe
     connecter(nick="Gael")
     c.post("/moi", data={"action": "reclamer", "nom": "Zuljin"})
-    brut = c.get("/").text.split('id="donnees-courbe">')[1].split("</script>")[0]
+    brut = c.get("/progression").text.split('id="donnees-courbe">')[1].split("</script>")[0]
     assert [p["nom"] for p in json.loads(brut)["persos"]] == ["Zuljin"]
 
 
@@ -672,7 +672,7 @@ def test_exclure_et_reintegrer_un_personnage(discord_client, monkeypatch):
     r = c.post("/admin", data={"action": "desactiver", "nom": "Grommash", "motif": "banque"})
     assert "Grommash est exclu de la progression (banque)" in r.text and '<span class="puce exclu">Banque</span>' in r.text
     assert c.post("/admin", data={"action": "desactiver", "nom": "Inconnu", "motif": "mule"}).status_code == 200
-    accueil = c.get("/").text
+    accueil = c.get("/membres").text
     classement = accueil.split("<tbody>")[1]
     assert "Grommash" not in classement and "Zuljin" in classement
     d = c.get("/export.json?token=tok").json
@@ -1032,7 +1032,7 @@ def test_morts_lues_par_l_api_et_classees(blizzard, monkeypatch):
     # Catégorie : sa stat « Nombre total… » sinon la somme ; Autres = le reste (créatures…)
     assert cl[0]["par_categorie"] == {"Donjons et raids": 8, "En extérieur": 3, "Autres": 4}
     assert cl[0]["detail"][-1] == (g["AUTRES_MORTS"], 4)
-    page = c.get("/").text
+    page = c.get("/stats").text
     assert "Classement des morts" in page and "15 morts dans la guilde" in page
     assert page.index("Olich Ier", page.index("Classement des morts")) < page.index("Cart Forsaken", page.index("Classement des morts"))
     fiche = c.get("/perso/Olich%20Ier").text
@@ -1071,7 +1071,7 @@ def test_morts_en_champs_de_bataille_hors_classement(blizzard, monkeypatch):
     assert categories == ["Donjons et raids", "Champs de bataille", "Autres"]
     assert [(l["nom"], l["hors_bg"], l["bg"], l["total"]) for l in cl] == [("Cart Forsaken", 15, 0, 15), ("Olich Ier", 8, 12, 20)]
     assert cl[1]["par_categorie"] == {"Donjons et raids": 8, "Champs de bataille": 12, "Autres": 0}
-    page = c.get("/").text
+    page = c.get("/stats").text
     assert "23 morts dans la guilde (+12 en champs de bataille" in page and "(+12 BG)" in page
     fiche = c.get("/perso/Olich%20Ier").text
     assert "8 au total (+12 en champs de bataille)" in fiche and "2ᵉ sur 2" in fiche and "Vanndar" in fiche
@@ -1079,7 +1079,7 @@ def test_morts_en_champs_de_bataille_hors_classement(blizzard, monkeypatch):
 
 def test_pas_de_classement_des_morts_sans_donnees(client):
     envoyer(client, LUA1)
-    assert "Classement des morts" not in client.get("/").text
+    assert "Classement des morts" not in client.get("/stats").text
 
 
 def test_couleur_des_classes_au_feminin(client):
@@ -1090,14 +1090,14 @@ def test_couleur_des_classes_au_feminin(client):
         assert g["couleur"](feminin) == g["couleur"](masculin) != g["couleur"]("?")
     lua = 'GuildExportDB = {\n["Jazeel Sorrowbane"] = "Jazeel Sorrowbane;?;Guerrière;29",\n}'
     envoyer(client, lua.encode())
-    assert 'style="color:#C69B6D"><span class="dot" style="background:#C69B6D">' in client.get("/").text
+    assert 'style="color:#C69B6D"><span class="dot" style="background:#C69B6D">' in client.get("/membres").text
 
 
 def test_filtre_regroupe_les_classes_au_feminin(client):
     lua = ('GuildExportDB = {\n["Jazeel Sorrowbane"] = "Jazeel Sorrowbane;?;Guerrière;29",\n'
            '["Gawel Zugzug"] = "Gawel Zugzug;Orc;Guerrier;16",\n["Tars Tiflette"] = "Tars Tiflette;?;Prêtresse;22",\n}')
     envoyer(client, lua.encode())
-    page = client.get("/").text
+    page = client.get("/membres").text
     options = re.findall(r'<option value="([^"]*)">([^<]*)</option>', page)
     assert options == [("", "Toutes les classes"), ("guerrier", "Guerrier"), ("pretre", "Prêtre")]
     assert page.count('data-classe="guerrier"') == 2 and 'data-classe="pretre"' in page
@@ -1134,13 +1134,13 @@ def test_icones_officielles_de_spe_et_de_classe(blizzard, monkeypatch):
     etat["spes"] = {"gawel-zugzug": arbres(("Protection", [5, 2]))}
     etat["panne"] = True  # API muette : rien de téléchargé
     envoyer(c, lua_dates([("Gawel Zugzug", 16)], {}))
-    assert not re.search(r"icone/\d", c.get("/").text)  # icônes de boss (icone/boss/…) à part
+    assert not re.search(r"icone/\d", c.get("/membres").text)  # icônes de boss (icone/boss/…) à part
     assert "<svg" in c.get("/perso/Gawel%20Zugzug").text.split('class="carte perso identite"')[1][:600]  # emblème maison
     etat["panne"] = False
     c.get("/collecter?token=tok")
     assert sorted(u.rsplit("/", 1)[1] for u in etat["icones"]) == [
         "132341.jpg", "132355.jpg", "136052.jpg", "625999.jpg", "626006.jpg", "626008.jpg"]
-    page = c.get("/").text
+    page = c.get("/membres").text
     assert 'src="icone/132341.jpg"' in page and 'title="Protection — 7 points"' in page  # spé de Gawel
     assert 'src="icone/626006.jpg"' in page and 'title="Chaman"' in page               # Olich : pas de spé → classe
     assert c.get("/icone/132341.jpg").status_code == 200
@@ -1167,14 +1167,14 @@ def test_spe_lue_par_l_api_et_affichee(blizzard, monkeypatch):
     persos = {p["nom"]: p for p in c.get("/export.json?token=tok").json["personnages"]}
     assert (persos["Gawel Zugzug"]["specialisation"], persos["Gawel Zugzug"]["talents"]) == ("Protection", "Protection 7")
     assert persos["Olich Ier"]["specialisation"] is None
-    page = c.get("/").text
+    page = c.get("/membres").text
     assert page.count('src="icone/132341.jpg"') == 1 and 'title="Protection — 7 points"' in page
     fiche = c.get("/perso/Gawel%20Zugzug").text
     assert 'src="icone/132341.jpg"' in fiche and "Guerrier Protection" in fiche
     # Changement de spé : la dernière lecture l'emporte
     etat["spes"]["gawel-zugzug"] = arbres(("Armes", [5, 5]), ("Protection", [7]))
     c.get("/collecter?token=tok")
-    assert 'title="Armes — Armes 10 · Protection 7"' in c.get("/").text and 'src="icone/132355.jpg"' in c.get("/").text
+    assert 'title="Armes — Armes 10 · Protection 7"' in c.get("/membres").text and 'src="icone/132355.jpg"' in c.get("/membres").text
 
 
 # ---------- Rangs de la guilde (v1.10.0) ----------
@@ -1185,12 +1185,12 @@ def admin(c):
 
 def test_rangs_lus_dans_le_roster_et_nommes_dans_l_admin(blizzard):
     c, etat = blizzard
-    assert "<th>Rang</th>" not in c.get("/").text          # aucun rang connu : pas de colonne
+    assert "<th>Rang</th>" not in c.get("/membres").text          # aucun rang connu : pas de colonne
     admin(c)
     assert "Aucun membre n'a encore de rang connu" in c.get("/admin").text
     etat["roster"] = [membre("Grommash", 12, rang=0), membre("Zuljin", 9, 8, 7, rang=3)]
     c.get("/collecter?token=tok")
-    accueil = c.get("/").text
+    accueil = c.get("/membres").text
     assert "<th>Rang</th>" in accueil and "Rang 0" in accueil and "Rang 3" in accueil
     admin(c)
     page = c.get("/admin").text
@@ -1198,7 +1198,7 @@ def test_rangs_lus_dans_le_roster_et_nommes_dans_l_admin(blizzard):
     r = c.post("/admin", data={"action": "rangs", "rang_0": "Chef de guerre", "rang_3": " ",
                                "nouveau_id": "5", "nouveau_nom": "Recrue"})
     assert "Noms des rangs enregistrés" in r.text
-    accueil = c.get("/").text
+    accueil = c.get("/membres").text
     assert "Chef de guerre" in accueil and "Rang 3" in accueil
     assert c.get("/export.json?token=tok").json["rangs"] == [{"id": 0, "nom": "Chef de guerre"}, {"id": 5, "nom": "Recrue"}]
     # Un envoi d'addon (sans rang) ne l'efface pas ; la remise à zéro garde le référentiel
@@ -1220,7 +1220,7 @@ def test_migration_colonne_rang(tmp_path, monkeypatch):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     c = mod.app.test_client()
-    assert "Mok" in c.get("/").text and "<th>Rang</th>" not in c.get("/").text
+    assert "Mok" in c.get("/membres").text and "<th>Rang</th>" not in c.get("/membres").text
 
 
 def test_rangs_lus_dans_le_fichier_de_l_addon(client):
@@ -1229,7 +1229,7 @@ def test_rangs_lus_dans_le_fichier_de_l_addon(client):
     assert envoyer(client, lua).status_code == 200
     rangs = {p["nom"]: p["rang"] for p in client.get("/export.json?token=tok").json["personnages"]}
     assert rangs == {"Grommash": 0, "Zuljin": 4, "Mok": None}
-    assert "Rang 4" in client.get("/").text
+    assert "Rang 4" in client.get("/membres").text
 
 
 
@@ -1243,7 +1243,7 @@ def test_lien_direct_vers_discord_et_state_sans_session(discord_client):
     autre = c.application.test_client()               # retour dans un autre navigateur
     r = autre.get(f"/auth/discord/callback?code=code-ok&state={etat}")
     assert r.status_code == 302 and r.location.endswith("/moi")
-    assert "Progression</th>" in accueil and "Vers 60" not in accueil
+    assert "Progression</th>" in c.get("/membres").text and "Vers 60" not in accueil
 
 
 def test_state_expire_ou_signe_ailleurs(discord_client, monkeypatch):
@@ -1325,10 +1325,10 @@ def test_fiche_rendue_et_liens_vers_les_fiches(discord_client):
     page = c.get("/perso/Grommash").text
     assert "Niveau 60" in page and "1ᵉʳ" in page  # palier 60 avec son rang
     assert 'id="donnees-courbe"' in page and "Historique des niveaux" in page
-    accueil = c.get("/").text
-    classement = accueil.split('id="compte"')[1].split("Meilleurs contributeurs")[0]
-    honneur = accueil.split("Panthéon")[1].split('id="compte"')[0]
-    fil = accueil.split("Dernières montées")[1]
+    membres, prog = c.get("/membres").text, c.get("/progression").text
+    classement = membres.split('id="compte"')[1]
+    honneur = prog.split("Panthéon")[1].split("Dernières montées")[0]
+    fil = prog.split("Dernières montées")[1]
     for bloc in (classement, honneur, fil):
         assert 'href="perso/Grommash"' in bloc
     assert 'href="perso/Mok%20Tilleul"' in classement
@@ -1400,11 +1400,11 @@ def test_metiers_reserves_aux_membres_connectes(metiers):
     c.get("/collecter?token=tok")
     r = c.get("/metiers")
     assert r.status_code == 302 and "discord.com/oauth2/authorize" in r.headers["Location"]
-    assert 'href="metiers"' not in c.get("/").text
+    assert 'href="metiers"' in c.get("/").text and 'aria-label="connexion requise"' in c.get("/").text  # cadenas
     fiche = c.get("/perso/Gawel%20Zugzug").text
     assert 'id="metiers"' not in fiche and "Robe en soie" not in fiche
     connecter_membre(c)
-    assert 'href="metiers"' in c.get("/").text
+    assert 'aria-label="connexion requise"' not in c.get("/").text
     assert c.get("/metiers").status_code == 200
 
 
@@ -1509,7 +1509,7 @@ def test_ordre_d_arrivee_a_niveau_egal(client, monkeypatch):
     envoyer(client, lua_dates([("Aragh", 60), ("Bolga", 59), ("Zuljin", 60), ("Mok", 12), ("Kro", 12)],
                               {"Aragh": f"60@{ts(5)}", "Zuljin": f"60@{ts(2)}", "Bolga": f"59@{ts(1)}",
                                "Mok": f"12@{ts(3)}", "Kro": f"12@{ts(4)}"}))
-    page = client.get("/").text
+    page = client.get("/membres").text
     ordre = [page.index(f'href="perso/{n}"') for n in ("Zuljin", "Aragh", "Bolga", "Mok", "Kro")]
     assert ordre == sorted(ordre)
     assert "1ᵉʳ" in client.get("/perso/Zuljin").text.split("Place au classement")[1][:80]
@@ -1878,3 +1878,73 @@ def test_raids_editables_par_les_rangs_1_a_3(raids_client, monkeypatch):
     assert c.post("/raids", data=creer).status_code == 403
     monkeypatch.setitem(c.application.view_functions["index"].__globals__, "RANGS_RAID", {0})
     assert c.post("/raids", data=creer).status_code == 302
+
+
+# ---------- Navigation et pages publiques (v1.22.0) ----------
+def test_navigation_commune_et_pages_publiques(discord_client):
+    c, connecter = discord_client
+    envoyer(c, LUA2)
+    for url, onglet in (("/", "Accueil"), ("/membres", "Membres"), ("/progression", "Progression"),
+                        ("/stats", "Statistiques"), ("/raids", "Raids"), ("/perso/Grommash", "Membres")):
+        page = c.get(url)
+        assert page.status_code == 200 and f'aria-current="page">{onglet}</a>' in page.text, url
+        assert page.text.count('aria-current="page">') == (1 if url != "/perso/Grommash" else 2)  # + fil d'Ariane
+    accueil, membres = c.get("/").text, c.get("/membres").text
+    assert '<header class="accueil">' in accueil and "Explorer" in accueil and 'class="titre-page' not in accueil
+    assert '<header class="compact">' in membres and '<h1 class="titre-page">Membres</h1>' in membres
+    assert "Classement" in membres and "Panthéon" in c.get("/progression").text
+    fiche = c.get("/perso/Grommash").text
+    assert '<a href="membres">Membres</a>' in fiche and '<span aria-current="page">Grommash</span>' in fiche
+    assert '<h1 class="titre-page cache">Grommash</h1>' in fiche
+    # Déconnecté : bouton de connexion, Métiers avec cadenas ; « Envoyer mes données » toujours dans le pied
+    assert 'class="cta sec connexion"' in accueil and 'class="menu-compte"' not in accueil and 'aria-label="connexion requise"' in accueil
+    assert '<a href="contribuer">Envoyer mes données</a> · v' in accueil
+    connecter(nick="Gael")
+    accueil = c.get("/").text
+    assert 'class="menu-compte"' in accueil and '<a href="moi">Mon compte</a>' in accueil and 'href="admin"' not in accueil
+    assert 'aria-label="connexion requise"' not in accueil and 'details class="compte actif"' in c.get("/moi").text
+    connecter(ADMIN_ID, nick="Admin")
+    assert '<a class="admin" href="admin">Administration</a>' in c.get("/").text
+    admin_ = c.get("/admin").text
+    assert 'id="onglets-admin"' in admin_ and admin_.count('data-onglet="maintenance"') == 2
+
+
+def test_navigation_sans_connexion_discord(client):
+    accueil = client.get("/").text
+    assert 'href="metiers"' not in accueil and "Connexion Discord" not in accueil
+    assert '<a class="cta sec connexion" href="contribuer">Envoyer mes données</a>' in accueil
+    assert "Pas encore de statistiques" in client.get("/stats").text
+
+
+def test_fil_d_activite_de_l_accueil(discord_client):
+    c, connecter = discord_client
+    g = c.application.view_functions["index"].__globals__
+    envoyer(c, LUA2)
+    with g["db"]() as con:
+        con.execute("INSERT INTO raids(id, date, instance) VALUES(1, '2099-12-10T21:00:00', 'Barrow Deeps')")
+        con.execute("INSERT INTO raid_boss(raid, nom, encounter, tue, wipes, heure) VALUES(1, 'Chillhowl', 3491, 1, 2, '2099-12-10T21:30:00')")
+        con.execute("INSERT INTO raids(id, date, instance) VALUES(2, '2099-12-11T21:00:00', 'Barrow Deeps')")
+        # 2ᵉ victoire (id WCL préfixé) : pas une première victoire
+        con.execute("INSERT INTO raid_boss(raid, nom, encounter, tue, wipes, heure) VALUES(2, 'Chillhowl', 253491, 1, 0, '2099-12-11T21:30:00')")
+        con.execute("INSERT INTO raid_participants VALUES(2, 'Grommash', 'Guerrier', 1, 'manuel')")
+        con.execute("INSERT INTO objets VALUES(19019, 'Lame-tonnerre', 'LEGENDARY', NULL, NULL)")
+        con.execute("INSERT INTO loots(raid, objet, boss, receveur, reponse) VALUES(2, 19019, 'Chillhowl', 'Grommash', 'bis')")
+    page = c.get("/").text
+    fil = page.split('class="fil activite"')[1].split("</ul>")[0]
+    assert fil.count("vaincu pour la première fois") == 1 and '· <a href="raids/1">Barrow Deeps</a>' in fil
+    assert 'Raid <a href="raids/2">Barrow Deeps</a> : 1/1 boss, 1 participant' in fil
+    assert fil.index('href="raids/2"') < fil.index('href="raids/1"') < fil.index('href="perso/Grommash"')  # récent d'abord
+    assert "Lame-tonnerre" not in fil  # loots : membres connectés seulement
+    assert "<b class=\"num\">1<small>/21</small></b><em>dernier : Chillhowl, 10/12</em>" in page
+    connecter(nick="Gael")
+    fil = c.get("/").text.split('class="fil activite"')[1].split("</ul>")[0]
+    assert "[Lame-tonnerre]</a> — BiS" in fil and fil.index("Lame-tonnerre") < fil.index('href="raids/1"')
+
+
+def test_fil_d_activite_garde_les_raids_visibles(client):
+    g = client.application.view_functions["index"].__globals__
+    remplir(g, [("Mok", n, f"2026-12-13T{n:02d}:00:00") for n in range(1, 21)], [("Mok", "Tauren", "Paladin", 20, "x")])
+    with g["db"]() as con:
+        con.execute("INSERT INTO raids(id, date, instance) VALUES(1, '2026-12-01', 'Barrow Deeps')")
+        fil = g["activite"](con, False)
+    assert len(fil) == 12 and fil[-1]["type"] == "raid" and sum(a["type"] == "niveau" for a in fil) == 11

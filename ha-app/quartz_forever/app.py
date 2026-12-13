@@ -1750,14 +1750,50 @@ a{color:var(--cristal);text-decoration:none}
 small.bg{color:var(--doux);font-weight:500;white-space:nowrap}
 .sec{display:flex;flex-direction:column;gap:14px}
 .carte{background:var(--verre);border:1px solid var(--trait);border-radius:16px}
-header{display:flex;align-items:center;gap:22px;flex-wrap:wrap;position:relative;overflow:hidden;
-padding:clamp(22px,4vw,40px);min-height:220px;border-radius:20px;border:1px solid var(--trait2);
-background:linear-gradient(90deg,rgba(7,11,20,.92) 0%,rgba(7,11,20,.7) 45%,rgba(7,11,20,.15) 100%),
-linear-gradient(0deg,rgba(7,11,20,.55),transparent 40%),url(banniere.jpg?v={{ version }}) center 40%/cover no-repeat,var(--nuit2);
+/* En-tête et navigation (v1.22.0) : bannière sur l'accueil, barre compacte ailleurs */
+header{position:relative;border:1px solid var(--trait2);border-radius:18px;background:var(--nuit2);
 box-shadow:0 18px 60px rgba(0,0,0,.45),0 0 60px rgba(95,216,245,.08)}
-@media (min-width:861px){header{min-height:260px;
+header.accueil{border-radius:20px;background:linear-gradient(90deg,rgba(7,11,20,.92) 0%,rgba(7,11,20,.7) 45%,rgba(7,11,20,.15) 100%),
+linear-gradient(0deg,rgba(7,11,20,.55),transparent 40%),url(banniere.jpg?v={{ version }}) center 40%/cover no-repeat,var(--nuit2)}
+@media (min-width:861px){header.accueil{
 background:linear-gradient(90deg,rgba(7,11,20,1) 0%,rgba(7,11,20,.96) 30%,rgba(7,11,20,.55) 55%,rgba(7,11,20,.05) 100%),
-linear-gradient(0deg,rgba(7,11,20,.5),transparent 35%),url(banniere.jpg?v={{ version }}) right 58%/72% auto no-repeat,var(--nuit)}}
+linear-gradient(0deg,rgba(7,11,20,.5),transparent 35%),url(banniere.jpg?v={{ version }}) right 58%/72% auto no-repeat,var(--nuit)}
+header.accueil .tete{min-height:200px}}
+.tete{display:flex;align-items:center;gap:22px;flex-wrap:wrap;padding:clamp(22px,4vw,40px);overflow:hidden;border-radius:19px 19px 0 0}
+.barre-nav{display:flex;align-items:center;gap:6px;padding:8px 10px;flex-wrap:wrap}
+header.accueil .barre-nav{border-top:1px solid rgba(148,196,255,.14);background:rgba(7,11,20,.72);border-radius:0 0 19px 19px}
+.marque{display:flex;align-items:center;gap:10px;font:700 1.02rem var(--f-titre);color:var(--givre);padding:4px 10px 4px 6px;white-space:nowrap}
+.marque img{width:28px;height:auto}
+.onglets-nav{display:flex;gap:2px;flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none}
+.onglets-nav::-webkit-scrollbar{display:none}
+.onglets-nav a{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;font:600 .88rem var(--f-titre);color:var(--doux);
+padding:9px 13px;border-radius:10px;white-space:nowrap}
+.onglets-nav a:hover{color:var(--texte);background:var(--verre2)}
+.onglets-nav a[aria-current=page]{color:var(--nuit);background:linear-gradient(135deg,var(--givre),var(--cristal))}
+.cadenas{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+details.compte{position:relative;flex:0 0 auto;margin-left:auto}
+details.compte summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;font:600 .86rem var(--f-titre);
+border:1px solid var(--trait2);border-radius:10px;padding:6px 10px 6px 6px;background:var(--verre);min-height:40px}
+details.compte summary::-webkit-details-marker{display:none}
+details.compte[open] summary,details.compte.actif summary{border-color:var(--cristal)}
+.avatar{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#5865f2;color:#fff;font-size:.75rem}
+.chevron{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2.5}
+.menu-compte{position:absolute;right:0;top:calc(100% + 8px);z-index:20;width:230px;background:var(--nuit2);border:1px solid var(--trait2);
+border-radius:14px;box-shadow:0 18px 40px rgba(0,0,0,.6);padding:6px;display:flex;flex-direction:column}
+.menu-compte a{color:var(--texte);padding:10px 12px;border-radius:8px;font-weight:600;font-size:.9rem}
+.menu-compte a:hover,.menu-compte a[aria-current=page]{background:var(--verre2)}
+.menu-compte a.admin{color:var(--or)}.menu-compte a.sortie{color:var(--doux)}
+.menu-compte hr{border:0;border-top:1px solid var(--trait);margin:4px 6px}
+.connexion{flex:0 0 auto;margin-left:auto}.connexion.cta{padding:9px 14px}
+.titre-bloc{display:flex;flex-direction:column;gap:4px;margin:-14px 0 -12px}
+.ariane{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:.85rem;color:var(--doux)}
+.ariane span[aria-current]{color:var(--texte)}
+.titre-page{font-size:clamp(1.4rem,3.5vw,1.9rem)}
+.cache{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (max-width:640px){.tete{padding:18px 70px 16px 18px;gap:14px}.tete .logo{width:56px}header.accueil h1{font-size:1.5rem}
+.marque{flex:1 1 auto}.onglets-nav{order:3;flex-basis:100%;padding-right:28px;
+-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent);mask-image:linear-gradient(90deg,#000 82%,transparent)}
+header.accueil .compte,header.accueil .connexion{position:absolute;top:14px;right:14px}.compte .nom,.connexion .long{display:none}}
 .logo{flex:0 0 auto;width:clamp(72px,11vw,120px);position:relative}
 .logo::before{content:"";position:absolute;inset:-35% -45%;border-radius:50%;pointer-events:none;
 background:radial-gradient(closest-side,rgba(95,216,245,.32),rgba(95,216,245,.08) 55%,transparent)}
@@ -1958,6 +1994,25 @@ border-radius:10px;padding:8px 10px;font-size:.78rem;color:var(--doux);box-shado
 .contrib>div>b{font-family:var(--f-titre);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .contrib>div>b a{color:var(--texte)}.contrib>div>b a:hover{color:var(--cristal)}
 .contrib small{color:var(--doux);font-size:.78rem}.contrib small b{color:var(--texte)}
+/* Accueil (v1.22.0) */
+.or{color:var(--or)}.alerte{color:var(--alerte)}
+.accueil-bas{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
+.activite-carte{flex:999 1 520px;min-width:0}
+.activite-carte .bloc-tete small{color:var(--doux);font-size:.78rem}
+ul.fil li{grid-template-columns:var(--c1,44px) minmax(0,1fr) auto}
+ul.fil.activite{--c1:62px}
+ul.fil .type{font:700 .64rem var(--f-corps);text-transform:uppercase;letter-spacing:.06em;text-align:center;border-radius:999px;padding:3px 0}
+.t-niveau{color:var(--vert);background:rgba(94,227,166,.12)}.t-boss{color:var(--or);background:rgba(240,195,90,.12)}
+.t-raid{color:var(--cristal);background:rgba(95,216,245,.12)}.t-loot{color:#c58cf2;background:rgba(163,53,238,.16)}
+.explorer{flex:1 1 280px;min-width:0;display:flex;flex-direction:column;gap:12px}
+a.raccourci{display:flex;flex-direction:column;gap:6px;padding:14px 16px;color:var(--texte);transition:border-color .12s}
+a.raccourci:hover{border-color:rgba(95,216,245,.45)}
+.r-titre{display:flex;justify-content:space-between;font:600 1rem var(--f-titre)}.r-titre::after{content:"→";color:var(--cristal)}
+.r-desc{font-size:.82rem;color:var(--doux)}.r-info{font-size:.86rem}
+.raccourci ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;font-size:.86rem}
+.raccourci ol .m{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;font:700 .62rem var(--f-titre);color:var(--nuit);margin-right:4px}
+.raccourci ol small{color:var(--pale)}
+@media (max-width:640px){ul.fil li{grid-template-columns:var(--c1,44px) minmax(0,1fr);row-gap:2px}ul.fil li>small{grid-column:2}}
 /* Métiers (v1.16.0) */
 [hidden]{display:none!important}
 .onglets{display:flex;flex-wrap:wrap;gap:6px}
@@ -2002,19 +2057,34 @@ border:1px solid color-mix(in srgb,var(--c) 35%,transparent);border-radius:999px
 </style>
 """
 
-PIED = """<footer><img src="logo.png?v={{ version }}" alt="">{{ guilde }} · v{{ version }}</footer>"""
+PIED = """<footer><img src="logo.png?v={{ version }}" alt="">{{ guilde }} · <a href="contribuer">Envoyer mes données</a> · v{{ version }}</footer>"""
 
-ENTETE = """<header>
-<div class="logo"><img src="logo.png?v={{ version }}" alt="Logo {{ guilde }}"></div>
-<div class="titre"><h1>{{ titre or guilde }}</h1>
+# En-tête de toutes les pages (v1.22.0) : barre de navigation commune ; bannière sur l'accueil seulement.
+# `nav_actif`, `ariane`, `est_admin` viennent de contexte() (endpoint de la requête).
+CADENAS = ('<svg class="cadenas" viewBox="0 0 24 24" role="img" aria-label="connexion requise">'
+           '<rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>')
+ENTETE = """<header class="{{ 'accueil' if nav_actif == 'accueil' else 'compact' }}">
+{% if nav_actif == 'accueil' %}<div class="tete"><div class="logo"><img src="logo.png?v={{ version }}" alt="Logo {{ guilde }}"></div>
+<div class="titre"><h1>{{ guilde }}</h1>
 <div class="meta"><span class="tag horde">Horde</span><span class="tag">WoW Forever · PvE</span>
-{% if maj %}<span class="tag live">Mis à jour {{ maj }}</span>{% endif %}</div></div>
-<div class="actions">{% if titre %}<a class="cta" href="./">← Retour au classement</a>
-{% else %}<a class="cta" href="contribuer">Envoyer mes données</a>{% endif %}
-<a class="cta sec" href="raids">Raids</a>
-{% if discord_actif %}{% if session.discord %}<a class="cta sec" href="metiers">Métiers</a><a class="cta sec" href="moi">Mon compte</a><a class="cta sec" href="deconnexion">Déconnexion</a>
-{% else %}<a class="cta sec" href="{{ url_connexion() }}">Connexion Discord</a>{% endif %}{% endif %}</div>
-</header>"""
+{% if maj %}<span class="tag live">Mis à jour {{ maj }}</span>{% endif %}</div></div></div>{% endif %}
+<nav class="barre-nav" aria-label="Navigation principale">
+{% if nav_actif != 'accueil' %}<a class="marque" href="./"><img src="logo.png?v={{ version }}" alt="">{{ guilde }}</a>{% endif %}
+<div class="onglets-nav">{% for cle, lien, nom in navigation %}{% if cle != 'metiers' or discord_actif %}
+<a href="{{ lien }}"{% if nav_actif == cle %} aria-current="page"{% endif %}>{{ nom }}{% if cle == 'metiers' and not session.discord %}""" + CADENAS + """{% endif %}</a>{% endif %}{% endfor %}</div>
+{% if session.discord %}<details class="compte{{ ' actif' if nav_actif == 'compte' }}"><summary aria-label="Menu du compte de {{ session.discord.nom }}">
+<span class="avatar" aria-hidden="true">{{ session.discord.nom[:1]|upper }}</span><span class="nom">{{ session.discord.nom }}</span>
+<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary>
+<div class="menu-compte"><a href="moi">Mon compte</a><a href="contribuer">Envoyer mes données</a>
+{% if est_admin() %}<a class="admin" href="admin">Administration</a>{% endif %}<hr><a class="sortie" href="deconnexion">Déconnexion</a></div></details>
+{% elif discord_actif %}<a class="cta sec connexion" href="{{ url_connexion() }}">Connexion<span class="long"> Discord</span></a>
+{% else %}<a class="cta sec connexion" href="contribuer">Envoyer mes données</a>{% endif %}
+</nav></header>
+{% if nav_actif != 'accueil' %}<div class="titre-bloc">{% if ariane %}<nav class="ariane" aria-label="Fil d'Ariane">{% for lien, nom in ariane %}<a href="{{ lien }}">{{ nom }}</a><span aria-hidden="true">›</span>{% endfor %}
+<span aria-current="page">{{ titre }}</span></nav>{% endif %}
+<h1 class="titre-page{{ ' cache' if titre_cache }}">{{ titre }}</h1></div>{% endif %}
+<script>document.addEventListener("click",function(e){document.querySelectorAll("details.compte[open]").forEach(function(d){
+ if(!d.contains(e.target))d.open=false;});});</script>"""
 
 COURBE_JS = """// ---------- Courbe de progression (SVG dessiné à la main, aucune bibliothèque) ----------
 (function(){
@@ -2093,11 +2163,23 @@ COURBE_JS = """// ---------- Courbe de progression (SVG dessiné à la main, auc
 })();
 """
 
-PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{ guilde }} — Progression</title>""" + STYLE + """</head><body><div class="page">
-""" + ENTETE + """
+RECETTE = """{% macro lien_recette(r, petite=False) -%}
+<a class="r-nom" href="{{ r.wowhead }}" target="_blank" rel="noopener" style="color:{{ r.couleur }}">{{ r.titre }}{% if r.quantite > 1 %} <small>×{{ r.quantite }}</small>{% endif %}</a>
+{%- endmacro %}
+{% macro icone_recette(r, petite=False) -%}
+{% if r.icone %}<img class="ic-objet{{ ' petite' if petite }}" style="--q:{{ r.couleur }}" src="icone/{{ r.icone }}.jpg" alt="" loading="lazy" width="36" height="36">
+{%- else %}<span class="ic-objet{{ ' petite' if petite }}" style="--q:{{ r.couleur }}"></span>{% endif %}
+{%- endmacro %}"""
 
+# Infobulles Wowhead au survol des liens (sans renommer les liens ni ajouter d'icônes : le site a les siennes).
+WOWHEAD_JS = """<script>const whTooltips = {colorLinks: false, iconizeLinks: false, renameLinks: false};</script>
+<script src="https://wow.zamimg.com/js/tooltips.js" async></script>"""
+
+# Pages publiques (v1.22.0) : l'ancienne page unique est découpée en Accueil, Membres, Progression et Statistiques.
+ACCUEIL = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ guilde }}</title>""" + STYLE + WOWHEAD_JS + """</head><body><div class="page">
+""" + ENTETE + """
 <section class="sec" id="progression-raids">
 <h2>Progression en raid <small><a href="raids">tous les raids</a></small></h2>
 <div class="instances">
@@ -2116,7 +2198,73 @@ PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 </section>
 
 <section class="stats">
- <div class="carte stat"><span>Membres suivis</span><b class="num">{{ persos|length }}</b><em>{{ actifs }} actifs en 24 h</em></div>
+ <div class="carte stat"><span>Membres suivis</span><b class="num">{{ persos|length }}</b><em>{{ actifs }} actif{{ "s" if actifs > 1 }} en 24 h</em></div>
+ <div class="carte stat"><span>Niveau 60</span><b class="num">{{ nb60 }}</b><em>niveau moyen {{ moyenne }}</em></div>
+ <div class="carte stat"><span>Boss vaincus</span><b class="num">{{ boss_tues }}<small>/{{ boss_total }}</small></b><em>{% if dernier_boss %}dernier : {{ dernier_boss.boss }}, {{ date_fil(dernier_boss.date)[:5] }}{% else %}&nbsp;{% endif %}</em></div>
+ <div class="carte stat"><span>Raids ce mois-ci</span><b class="num">{{ raids_mois }}</b><em>{% if dernier_raid %}dernier : {{ date_courte(dernier_raid.date)[:5] }}{% else %}&nbsp;{% endif %}</em></div>
+</section>
+
+<div class="accueil-bas">
+<section class="carte fil-carte sec activite-carte">
+<div class="bloc-tete"><h2>Activité de la guilde</h2><small>boss, raids, {{ "loots, " if connecte }}niveaux</small></div>
+<ul class="fil activite">
+{% for a in activite %}<li><span class="type t-{{ a.type }}">{{ types_activite[a.type] }}</span>
+<span>{% if a.type == "niveau" %}<b style="color:{{ couleur(a.classe) }}"><a class="lien-perso" href="perso/{{ a.nom|urlencode }}">{{ a.nom }}</a></b>
+{{ "atteint le niveau 60" if a.niveau == 60 else "passe niveau " ~ a.niveau }}
+{%- elif a.type == "boss" %}<b class="or">{{ a.boss }}</b> vaincu pour la première fois · <a href="raids/{{ a.raid }}">{{ a.instance }}</a>
+{%- elif a.type == "raid" %}Raid <a href="raids/{{ a.id }}">{{ a.instance }}</a> : {{ a.boss_tues }}/{{ a.boss_total }} boss, {{ a.participants }} participant{{ "s" if a.participants > 1 }}
+{%- else %}<b style="color:{{ couleur(a.classe) }}">{% if a.fiche %}<a class="lien-perso" href="perso/{{ a.receveur|urlencode }}">{{ a.receveur }}</a>{% else %}{{ a.receveur }}{% endif %}</b>
+reçoit <a href="{{ a.objet.wowhead }}" style="color:{{ a.objet.couleur }}" data-wowhead="item={{ a.objet.id }}&amp;domain=fr.forever">{{ a.objet.titre }}</a>{{ " — " ~ a.reponse if a.reponse }}{% endif %}</span>
+<small>{{ date_fil(a.date) }}</small></li>{% else %}<li><small>Rien pour l'instant.</small></li>{% endfor %}
+</ul>
+</section>
+
+<aside class="explorer" aria-labelledby="explorer"><h2 id="explorer">Explorer</h2>
+<a class="carte raccourci" href="membres"><span class="r-titre">Membres</span><span class="r-desc">Classement, rangs et fiche de chaque personnage</span>
+{% if persos %}<ol>{% for p in persos[:3] %}<li><b class="m m{{ loop.index }}">{{ loop.index }}</b> <span style="color:{{ couleur(p.classe) }}">{{ p.nom }}</span> <small class="num">{{ p.niveau }}</small></li>{% endfor %}</ol>{% endif %}</a>
+<a class="carte raccourci" href="progression"><span class="r-titre">Progression</span><span class="r-desc">Courbe de la guilde, tableau d'honneur, dernières montées</span>
+<span class="r-info">Niveau moyen <b>{{ moyenne }}</b> · <span class="or">{{ nb60 }} au Panthéon du 60</span></span></a>
+<a class="carte raccourci" href="stats"><span class="r-titre">Statistiques</span><span class="r-desc">Morts et meilleurs contributeurs</span>
+{% if mort_un %}<span class="r-info">Le plus de morts : <b>{{ mort_un.nom }}</b> ({{ mort_un.hors_bg }})</span>{% endif %}</a>
+{% if discord_actif %}<a class="carte raccourci" href="metiers"><span class="r-titre">Métiers</span><span class="r-desc">Qui sait fabriquer quoi dans la guilde{% if nb_recettes %} : {{ nb_recettes }} recettes connues{% endif %}</span>
+{% if not connecte %}<span class="r-info alerte">Connexion Discord requise</span>{% endif %}</a>{% endif %}
+</aside>
+</div>
+""" + PIED + """</div></body></html>"""
+
+MEMBRES = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Membres — {{ guilde }}</title>""" + STYLE + """</head><body><div class="page">
+""" + ENTETE + """
+<section class="sec">
+<div class="barre-outils"><h2>Classement <small id="compte">{{ persos|length }} membres</small></h2>
+<select id="filtre" aria-label="Filtrer par classe" onchange="filtrer(this.value)"><option value="">Toutes les classes</option>
+{% for cle, nom in liste_classes %}<option value="{{ cle }}">{{ nom }}</option>{% endfor %}</select></div>
+<div class="carte table-wrap"><table><thead><tr><th>#</th><th>Personnage</th><th>Race</th><th>Classe</th>{% if avec_rangs %}<th>Rang</th>{% endif %}<th>Niveau</th><th>Progression</th><th>24 h</th></tr></thead><tbody>
+{% for p in persos %}
+<tr data-classe="{{ cle_classe(p.classe) }}"><td class="rang num">{{ loop.index }}</td>
+<td class="nom" style="color:{{ couleur(p.classe) }}"><span class="dot" style="background:{{ couleur(p.classe) }}"></span><a class="lien-perso" href="perso/{{ p.nom|urlencode }}">{{ p.nom }}</a>
+{%- set pr = proprios.get(p.nom) %}{% if pr %} {% if pr.discord %}<a class="joueur" href="https://discord.com/users/{{ pr.discord }}" target="_blank" rel="noopener" title="Profil Discord de {{ pr.pseudo }}">@{{ pr.pseudo }}</a>{% else %}<span class="joueur">@{{ pr.pseudo }}</span>{% endif %}{% endif %}</td>
+<td>{{ p.race }}</td><td class="classe">{{ icone_perso(p.classe, p.specialisation, p.talents) }}{{ p.classe }}</td>
+{% if avec_rangs %}<td class="rang-guilde">{% if p.rang is not none %}{{ rangs.get(p.rang) or "Rang " ~ p.rang }}{% endif %}</td>{% endif %}
+<td><span class="niv num{{ ' max' if p.niveau == 60 else '' }}">{{ p.niveau }}</span></td>
+<td><div class="barre"><i class="{{ 'max' if p.niveau == 60 else '' }}" style="width:{{ (p.niveau / 60 * 100)|round|int }}%"></i></div></td>
+<td>{% if g24.get(p.nom, 0) > 0 %}<span class="gain num">+{{ g24[p.nom] }}</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="{{ 8 if avec_rangs else 7 }}">Aucune donnée pour l'instant. Envoie ton fichier GuildExport.lua !</td></tr>{% endfor %}
+</tbody></table></div>
+</section>
+
+""" + PIED + """</div>
+<script>function filtrer(c){var n=0;document.querySelectorAll("tbody tr[data-classe]").forEach(function(tr){
+ var ok=!c||tr.dataset.classe===c;tr.style.display=ok?"":"none";if(ok)n++;});
+ document.getElementById("compte").textContent=n+" membre"+(n>1?"s":"");}</script></body></html>"""
+
+PROGRESSION = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Progression — {{ guilde }}</title>""" + STYLE + """</head><body><div class="page">
+""" + ENTETE + """
+<section class="stats">
+ <div class="carte stat"><span>Membres suivis</span><b class="num">{{ persos|length }}</b><em>{{ actifs }} actif{{ "s" if actifs > 1 }} en 24 h</em></div>
  <div class="carte stat"><span>Niveau moyen</span><b class="num">{{ moyenne }}</b><em>&nbsp;</em></div>
  <div class="carte stat"><span>Niveau 60</span><b class="num">{{ nb60 }}</b><em>&nbsp;</em></div>
  <div class="carte stat"><span>Niveaux gagnés en 24 h</span><b class="num">+{{ total24 }}</b><em>&nbsp;</em></div>
@@ -2157,24 +2305,24 @@ PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 </div>
 </section>
 
-<section class="sec">
-<div class="barre-outils"><h2>Classement <small id="compte">{{ persos|length }} membres</small></h2>
-<select id="filtre" aria-label="Filtrer par classe" onchange="filtrer(this.value)"><option value="">Toutes les classes</option>
-{% for cle, nom in liste_classes %}<option value="{{ cle }}">{{ nom }}</option>{% endfor %}</select></div>
-<div class="carte table-wrap"><table><thead><tr><th>#</th><th>Personnage</th><th>Race</th><th>Classe</th>{% if avec_rangs %}<th>Rang</th>{% endif %}<th>Niveau</th><th>Progression</th><th>24 h</th></tr></thead><tbody>
-{% for p in persos %}
-<tr data-classe="{{ cle_classe(p.classe) }}"><td class="rang num">{{ loop.index }}</td>
-<td class="nom" style="color:{{ couleur(p.classe) }}"><span class="dot" style="background:{{ couleur(p.classe) }}"></span><a class="lien-perso" href="perso/{{ p.nom|urlencode }}">{{ p.nom }}</a>
-{%- set pr = proprios.get(p.nom) %}{% if pr %} {% if pr.discord %}<a class="joueur" href="https://discord.com/users/{{ pr.discord }}" target="_blank" rel="noopener" title="Profil Discord de {{ pr.pseudo }}">@{{ pr.pseudo }}</a>{% else %}<span class="joueur">@{{ pr.pseudo }}</span>{% endif %}{% endif %}</td>
-<td>{{ p.race }}</td><td class="classe">{{ icone_perso(p.classe, p.specialisation, p.talents) }}{{ p.classe }}</td>
-{% if avec_rangs %}<td class="rang-guilde">{% if p.rang is not none %}{{ rangs.get(p.rang) or "Rang " ~ p.rang }}{% endif %}</td>{% endif %}
-<td><span class="niv num{{ ' max' if p.niveau == 60 else '' }}">{{ p.niveau }}</span></td>
-<td><div class="barre"><i class="{{ 'max' if p.niveau == 60 else '' }}" style="width:{{ (p.niveau / 60 * 100)|round|int }}%"></i></div></td>
-<td>{% if g24.get(p.nom, 0) > 0 %}<span class="gain num">+{{ g24[p.nom] }}</span>{% endif %}</td></tr>
-{% else %}<tr><td colspan="{{ 8 if avec_rangs else 7 }}">Aucune donnée pour l'instant. Envoie ton fichier GuildExport.lua !</td></tr>{% endfor %}
-</tbody></table></div>
+<section class="carte fil-carte sec" id="montees">
+<h2>Dernières montées de niveau</h2>
+<ul class="fil">
+{% for r in recents %}<li><span class="nv num{{ ' max' if r.niveau == 60 else '' }}">{{ r.niveau }}</span>
+<span><b style="color:{{ couleur(classes.get(r.nom, '')) }}"><a class="lien-perso" href="perso/{{ r.nom|urlencode }}">{{ r.nom }}</a></b>
+{{ "atteint le niveau max" if r.niveau == 60 else "passe niveau " ~ r.niveau }}</span>
+<small>{{ r.date[:16].replace("T", " ") }}</small></li>{% else %}<li><small>Rien pour l'instant.</small></li>{% endfor %}
+</ul>
 </section>
 
+""" + PIED + """</div>
+<script>
+""" + COURBE_JS + """</script></body></html>"""
+
+STATS = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Statistiques — {{ guilde }}</title>""" + STYLE + """</head><body><div class="page">
+""" + ENTETE + """
 {% if morts %}<section class="sec" id="morts">
 {% set bg_guilde = morts|sum(attribute="bg") %}
 <h2>Classement des morts <small>{{ morts|sum(attribute="hors_bg") }} morts dans la guilde{% if bg_guilde %} (+{{ bg_guilde }} en champs de bataille, hors classement){% endif %} · statistiques Blizzard</small></h2>
@@ -2197,35 +2345,8 @@ PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 {% endfor %}</div>
 </section>{% endif %}
 
-<section class="carte fil-carte sec">
-<h2>Dernières montées de niveau</h2>
-<ul class="fil">
-{% for r in recents %}<li><span class="nv num{{ ' max' if r.niveau == 60 else '' }}">{{ r.niveau }}</span>
-<span><b style="color:{{ couleur(classes.get(r.nom, '')) }}"><a class="lien-perso" href="perso/{{ r.nom|urlencode }}">{{ r.nom }}</a></b>
-{{ "atteint le niveau max" if r.niveau == 60 else "passe niveau " ~ r.niveau }}</span>
-<small>{{ r.date[:16].replace("T", " ") }}</small></li>{% else %}<li><small>Rien pour l'instant.</small></li>{% endfor %}
-</ul>
-</section>
-
-<footer><img src="logo.png?v={{ version }}" alt="">{{ guilde }} · données collectées par l'addon GuildExport · v{{ version }}</footer>
-</div>
-<script>
-""" + COURBE_JS + """function filtrer(c){var n=0;document.querySelectorAll("tbody tr[data-classe]").forEach(function(tr){
- var ok=!c||tr.dataset.classe===c;tr.style.display=ok?"":"none";if(ok)n++;});
- document.getElementById("compte").textContent=n+" membre"+(n>1?"s":"");}
-</script></body></html>"""
-
-RECETTE = """{% macro lien_recette(r, petite=False) -%}
-<a class="r-nom" href="{{ r.wowhead }}" target="_blank" rel="noopener" style="color:{{ r.couleur }}">{{ r.titre }}{% if r.quantite > 1 %} <small>×{{ r.quantite }}</small>{% endif %}</a>
-{%- endmacro %}
-{% macro icone_recette(r, petite=False) -%}
-{% if r.icone %}<img class="ic-objet{{ ' petite' if petite }}" style="--q:{{ r.couleur }}" src="icone/{{ r.icone }}.jpg" alt="" loading="lazy" width="36" height="36">
-{%- else %}<span class="ic-objet{{ ' petite' if petite }}" style="--q:{{ r.couleur }}"></span>{% endif %}
-{%- endmacro %}"""
-
-# Infobulles Wowhead au survol des liens (sans renommer les liens ni ajouter d'icônes : le site a les siennes).
-WOWHEAD_JS = """<script>const whTooltips = {colorLinks: false, iconizeLinks: false, renameLinks: false};</script>
-<script src="https://wow.zamimg.com/js/tooltips.js" async></script>"""
+{% if not morts and not top %}<p class="vide-etat">Pas encore de statistiques : elles arrivent avec la collecte par l'API Blizzard et les envois de l'addon.</p>{% endif %}
+""" + PIED + """</div></body></html>"""
 
 METIERS_PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -2472,7 +2593,10 @@ ADMIN = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <title>Administration</title>""" + STYLE + """</head><body><div class="page">
 """ + ENTETE + """
 {% if message %}<div class="msg {{ classe }}">{{ message }}</div>{% endif %}
-<section class="carte bloc"><div class="bloc-tete"><h2><span class="ic">⚔️</span>Personnages ↔ joueurs
+<div class="onglets" role="tablist" id="onglets-admin" aria-label="Rubriques de l'administration" hidden>
+{% for cle, nom in [("persos", "Personnages ↔ joueurs"), ("rangs", "Rangs"), ("comptes", "Comptes et clés"), ("contributeurs", "Contributeurs"), ("maintenance", "Maintenance")] %}
+<button type="button" role="tab" data-cible="{{ cle }}" aria-selected="false">{{ nom }}</button>{% endfor %}</div>
+<section class="carte bloc" data-onglet="persos"><div class="bloc-tete"><h2><span class="ic">⚔️</span>Personnages ↔ joueurs
  <small>{{ lignes|selectattr("pseudo")|list|length }} associés sur {{ lignes|length }}</small></h2>
  <div class="filtres"><select aria-label="Filtrer" onchange="filtrerAdmin()" id="f-etat"><option value="">Tous</option>
  <option value="libre">Sans joueur</option><option value="lie">Associés</option><option value="exclu">Exclus de la progression</option></select>
@@ -2500,7 +2624,7 @@ ADMIN = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
  « Exclure » sort une mule ou une banque du classement, du tableau d'honneur, des annonces, du récap et de la courbe
  (ses niveaux restent enregistrés ; « Réintégrer » lui rend ses paliers sans nouvelle annonce).</small>
 </section>
-<section class="carte bloc"><div class="bloc-tete"><h2><span class="ic">🎖️</span>Rangs de la guilde <small>{{ rangs|length }}</small></h2></div>
+<section class="carte bloc" data-onglet="rangs"><div class="bloc-tete"><h2><span class="ic">🎖️</span>Rangs de la guilde <small>{{ rangs|length }}</small></h2></div>
  {% if not rangs|selectattr("membres")|list %}<div class="msg">Aucun membre n'a encore de rang connu : la colonne « Rang » du classement
  apparaîtra après une collecte par l'API Blizzard ou un envoi avec l'addon ≥ 1.3.0. Les noms saisis ici sont gardés en attendant.</div>{% endif %}
  <form method="post"><input type="hidden" name="action" value="rangs">
@@ -2513,7 +2637,7 @@ ADMIN = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
  </tbody></table></div><div><button type="submit">Enregistrer les rangs</button></div></form>
  <small>Les numéros viennent du roster de l'API Blizzard (0 = maître de guilde, puis dans l'ordre des rangs en jeu).
  Un nom vide efface ce nom. Ces noms ne sont pas touchés par la remise à zéro de la progression.</small></section>
-<section class="carte bloc"><div class="bloc-tete"><h2><span class="ic">📤</span>Contributeurs <small>{{ contribs|length }}</small></h2></div>
+<section class="carte bloc" data-onglet="contributeurs"><div class="bloc-tete"><h2><span class="ic">📤</span>Contributeurs <small>{{ contribs|length }}</small></h2></div>
  <div class="table-wrap"><table><thead><tr><th>#</th><th>Joueur</th><th>Montées signalées</th><th>Envois</th><th>Persos lus</th><th>Dernier envoi</th></tr></thead><tbody>
  {% for c in contribs %}<tr><td class="rang num">{{ loop.index }}</td>
  <td class="nom">{% if c.discord %}<a href="https://discord.com/users/{{ c.discord }}" target="_blank" rel="noopener">{{ c.pseudo }}</a>{% else %}{{ c.pseudo }}{% endif %}</td>
@@ -2523,7 +2647,7 @@ ADMIN = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
  </tbody></table></div>
  <small>Une montée est comptée pour le membre dont l'envoi l'a apprise en premier au site. La remise à zéro de la progression remet ce compteur à zéro.</small>
 </section>
-<section class="carte bloc"><div class="bloc-tete"><h2><span class="ic">💬</span>Comptes Discord reliés <small>{{ comptes|length }}</small></h2></div>
+<section class="carte bloc" data-onglet="comptes"><div class="bloc-tete"><h2><span class="ic">💬</span>Comptes Discord reliés <small>{{ comptes|length }}</small></h2></div>
  <div class="table-wrap"><table><thead><tr><th>Pseudo</th><th>Discord</th><th>BattleTag</th><th>Clé</th><th>Relié le</th><th></th></tr></thead><tbody>
  {% for c in comptes %}<tr><td class="nom">{{ c.pseudo }}</td><td>{{ c.discord_nom }}</td>
  <td>{% if c.battletag %}{{ c.battletag }}{% elif c.battletag_saisi %}{{ c.battletag_saisi }} <span class="puce">saisi</span>{% else %}—{% endif %}</td>
@@ -2533,13 +2657,13 @@ ADMIN = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
  <button class="sec" type="submit">Délier</button></form></td></tr>
  {% else %}<tr><td colspan="6">Aucun compte relié.</td></tr>{% endfor %}
  </tbody></table></div></section>
-<section class="carte bloc"><div class="bloc-tete"><h2><span class="ic">🗝️</span>Clés de cles.txt sans compte Discord <small>{{ sans_compte|length }}</small></h2></div>
+<section class="carte bloc" data-onglet="comptes"><div class="bloc-tete"><h2><span class="ic">🗝️</span>Clés de cles.txt sans compte Discord <small>{{ sans_compte|length }}</small></h2></div>
  {% if sans_compte %}<div class="puces">{% for p in sans_compte %}<span class="puce">{{ p }}</span>{% endfor %}</div>
  {% else %}<p>Tout le monde est relié.</p>{% endif %}</section>
-<section class="carte bloc"><div class="bloc-tete"><h2><span class="ic">⚒️</span>Métiers</h2></div>
+<section class="carte bloc" data-onglet="maintenance"><div class="bloc-tete"><h2><span class="ic">⚒️</span>Métiers</h2></div>
  <form method="post"><input type="hidden" name="action" value="metiers"><div><button class="sec" type="submit">Relire les métiers maintenant</button></div></form>
  <small>Lus automatiquement une fois par jour (première collecte après 5 h), en tâche de fond. Voir le journal de l'app.</small></section>
-<section class="carte bloc danger"><div class="bloc-tete"><h2><span class="ic">⚠️</span>Zone dangereuse</h2></div>
+<section class="carte bloc danger" data-onglet="maintenance"><div class="bloc-tete"><h2><span class="ic">⚠️</span>Zone dangereuse</h2></div>
  <form method="post" onsubmit="return confirm('Vider toute la progression ? Une copie est gardée.')">
  <input type="hidden" name="action" value="reinitialiser"><div><button class="danger-btn" type="submit">Vider la base de progression</button></div></form>
  <small>Personnages, historique, tableau d'honneur, envois (contributeurs) et associations personnage ↔ joueur.
@@ -2549,6 +2673,13 @@ ADMIN = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 function filtrerAdmin(){var e=document.getElementById("f-etat").value,q=document.getElementById("f-texte").value.toLowerCase();
  document.querySelectorAll("tr[data-etat]").forEach(function(tr){
   tr.style.display=(!e||tr.dataset.etat.split(" ").indexOf(e)>=0)&&tr.dataset.texte.indexOf(q)>=0?"":"none";});}
+function ongletAdmin(c){document.querySelectorAll("#onglets-admin [role=tab]").forEach(function(b){b.setAttribute("aria-selected",b.dataset.cible===c);});
+ document.querySelectorAll("section[data-onglet]").forEach(function(sec){sec.hidden=sec.dataset.onglet!==c;});
+ try{sessionStorage.setItem("onglet-admin",c);}catch(e){}}
+(function(){var t=document.getElementById("onglets-admin");t.hidden=false;
+ t.addEventListener("click",function(e){var b=e.target.closest("[role=tab]");if(b)ongletAdmin(b.dataset.cible);});
+ var c=null;try{c=sessionStorage.getItem("onglet-admin");}catch(e){}
+ ongletAdmin(c&&document.querySelector("section[data-onglet='"+c+"']")?c:"persos");})();
 </script></body></html>"""
 
 
@@ -2556,7 +2687,17 @@ function filtrerAdmin(){var e=document.getElementById("f-etat").value,q=document
 def contexte():
     return {"discord_actif": bool(DISCORD_SECRET), "version": VERSION, "couleur": couleur, "embleme": embleme,
             "icone_perso": icone_perso,
-            "url_connexion": url_discord}
+            "url_connexion": url_discord, "navigation": NAVIGATION, "est_admin": est_admin,
+            "nav_actif": ONGLET_DE.get(request.endpoint, "compte"), "ariane": ARIANE.get(request.endpoint)}
+
+
+# Navigation (v1.22.0) : (clé, lien, libellé) ; onglet actif et fil d'Ariane déduits de l'endpoint de la requête.
+NAVIGATION = [("accueil", "./", "Accueil"), ("raids", "raids", "Raids"), ("membres", "membres", "Membres"),
+              ("progression", "progression", "Progression"), ("metiers", "metiers", "Métiers"),
+              ("stats", "stats", "Statistiques")]
+ONGLET_DE = {"index": "accueil", "route_membres": "membres", "route_perso": "membres", "route_progression": "progression",
+             "route_stats": "stats", "route_metiers": "metiers", "route_raids": "raids", "route_raid": "raids"}
+ARIANE = {"route_perso": [("membres", "Membres")], "route_raid": [("raids", "Raids")]}
 
 
 def est_admin():
@@ -2574,42 +2715,138 @@ def verifier_token():
         abort(403)
 
 
+def donnees_membres(con):
+    """Classement et chiffres communs à l'accueil, aux membres et à la progression (hors exclus)."""
+    persos = con.execute(f"SELECT * FROM personnages WHERE nom NOT IN (SELECT nom FROM inactifs) "
+                         f"ORDER BY {ORDRE_CLASSEMENT}").fetchall()
+    g24 = gains(con, 24)
+    return {"persos": persos, "g24": g24,
+            "total24": sum(v for v in g24.values() if v > 0),
+            "actifs": sum(1 for v in g24.values() if v > 0),
+            "nb60": sum(1 for p in persos if p["niveau"] == 60),
+            "moyenne": f"{sum(p['niveau'] for p in persos) / len(persos):.1f}" if persos else "—",
+            "maj": max((p["maj"] for p in persos), default="")[:16].replace("T", " "),
+            "classes": {p["nom"]: p["classe"] for p in persos},
+            "couleur": lambda c: couleur(c, "#e6eefb")}  # texte clair par défaut
+
+
+TYPES_ACTIVITE = {"niveau": "Niveau", "boss": "Boss", "raid": "Raid", "loot": "Loot"}
+
+
+def date_fil(iso):
+    """« 13/12 21:04 », ou « 13/12 » pour une date sans heure (raid saisi à la main)."""
+    if not iso:
+        return ""
+    d = datetime.datetime.fromisoformat(iso)
+    return d.strftime("%d/%m %H:%M") if len(iso) > 10 else d.strftime("%d/%m")
+
+
+def premieres_victoires(con):
+    """Première victoire sur chaque boss (par encounterID ramené à l'id de base, sinon instance + nom), récente d'abord."""
+    premiers = {}
+    for b in con.execute("""SELECT b.nom, b.encounter, COALESCE(b.heure, r.date) AS quand, r.id AS raid, r.instance
+                            FROM raid_boss b JOIN raids r ON r.id = b.raid WHERE b.tue AND COALESCE(b.heure, r.date) IS NOT NULL"""):
+        e = b["encounter"]
+        cle = (e % 10000 if e >= 100000 else e) if e else (b["instance"], b["nom"].casefold())
+        if cle not in premiers or b["quand"] < premiers[cle]["date"]:
+            premiers[cle] = {"type": "boss", "date": b["quand"], "boss": b["nom"], "raid": b["raid"], "instance": b["instance"]}
+    return sorted(premiers.values(), key=lambda a: a["date"], reverse=True)
+
+
+def activite(con, avec_loots, limite=12):
+    """Fil de l'accueil (v1.22.0) : montées de niveau, premières victoires sur un boss, raids et, pour les
+    membres connectés, loots ; les plus récents d'abord. Un loot est daté par son raid (fin, sinon début).
+    Les montées de niveau prennent au plus la moitié du fil, pour que les raids restent visibles."""
+    classes = {r[0]: r[1] for r in con.execute("SELECT nom, classe FROM personnages")}
+    exclus = inactifs(con)
+    fil = [{"type": "niveau", "date": h["date"], "nom": h["nom"], "niveau": h["niveau"], "classe": classes.get(h["nom"], "")}
+           for h in con.execute("SELECT * FROM historique WHERE nom NOT IN (SELECT nom FROM inactifs) "
+                                "ORDER BY date DESC LIMIT ?", (limite,))]
+    fil += premieres_victoires(con)
+    for (rid,) in con.execute("SELECT id FROM raids WHERE date IS NOT NULL ORDER BY COALESCE(fin, date) DESC, id DESC LIMIT ?",
+                              (limite,)):
+        r = resume_raid(con, rid)
+        fil.append({**r, "type": "raid", "date": r["fin"] or r["date"]})  # bilan du raid : à sa fin, au-dessus des boss
+    if avec_loots:
+        icones = icones_presentes()
+        for l in con.execute("""SELECT l.*, o.nom, o.qualite, o.icone, COALESCE(r.fin, r.date) AS quand FROM loots l
+                                JOIN raids r ON r.id = l.raid LEFT JOIN objets o ON o.id = l.objet
+                                WHERE COALESCE(r.fin, r.date) IS NOT NULL ORDER BY quand DESC, l.id DESC LIMIT ?""", (limite,)):
+            fil.append({"type": "loot", "date": l["quand"], "receveur": l["receveur"], "classe": classes.get(l["receveur"], ""),
+                        "fiche": l["receveur"] in classes and l["receveur"] not in exclus,
+                        "reponse": REPONSES.get(l["reponse"], ""), "objet": objet_affiche(
+                            {"id": l["objet"], "nom": l["nom"], "qualite": l["qualite"], "icone": l["icone"]}, icones)})
+    fil.sort(key=lambda a: a["date"], reverse=True)
+    autres = [a for a in fil if a["type"] != "niveau"][:limite]
+    niveaux = [a for a in fil if a["type"] == "niveau"][:max(limite // 2, limite - len(autres))]
+    return sorted(niveaux + autres[:limite - len(niveaux)], key=lambda a: a["date"], reverse=True)
+
+
+def connecte_discord():
+    return bool(DISCORD_SECRET and session.get("discord"))
+
+
 @app.route("/")
 def index():
+    connecte = connecte_discord()
     with db() as con:
-        actifs_sql = "nom NOT IN (SELECT nom FROM inactifs)"
-        persos = con.execute(f"SELECT * FROM personnages WHERE {actifs_sql} ORDER BY {ORDRE_CLASSEMENT}").fetchall()
+        m = donnees_membres(con)
+        progression = progression_raids(con)
+        fil = activite(con, connecte)
+        _, morts = classement_morts(con)
+        raids = liste_raids(con)
+        premiers = premieres_victoires(con)
+        nb_recettes = con.execute("SELECT COUNT(DISTINCT recette) FROM recettes_connues").fetchone()[0]
+    mois = aujourdhui().isoformat()[:7]
+    return render_template_string(
+        ACCUEIL, guilde=NOM_GUILDE, progression=progression, date_courte=date_courte, date_fil=date_fil,
+        activite=fil, types_activite=TYPES_ACTIVITE, connecte=connecte, mort_un=morts[0] if morts else None,
+        boss_tues=sum(i["tues"] for i in progression), boss_total=sum(i["total"] for i in progression),
+        dernier_boss=premiers[0] if premiers else None, dernier_raid=raids[0] if raids else None,
+        raids_mois=sum(1 for r in raids if (r["date"] or "")[:7] == mois), nb_recettes=nb_recettes, **m)
+
+
+@app.route("/membres")
+def route_membres():
+    with db() as con:
+        m = donnees_membres(con)
+        proprios = proprietaires(con, [p["nom"] for p in m["persos"]])
+        rangs = noms_rangs(con)
+    return render_template_string(
+        MEMBRES, guilde=NOM_GUILDE, titre="Membres", proprios=proprios, rangs=rangs,
+        avec_rangs=any(p["rang"] is not None for p in m["persos"]), cle_classe=cle_classe,
+        liste_classes=sorted({(cle_classe(p["classe"]), NOMS_CLASSES.get(cle_classe(p["classe"]), p["classe"]))
+                              for p in m["persos"]}, key=lambda c: c[1]),  # « Guerrier » et « Guerrière » regroupés
+        **m)
+
+
+@app.route("/progression")
+def route_progression():
+    with db() as con:
+        m = donnees_membres(con)
         rows = con.execute("SELECT * FROM exploits ORDER BY palier, rang").fetchall()
-        recents = con.execute(f"SELECT * FROM historique WHERE {actifs_sql} ORDER BY date DESC LIMIT 15").fetchall()
-        g24 = gains(con, 24)
-        proprios = proprietaires(con, [p["nom"] for p in persos])
-        top = contributeurs(con, 3)
+        recents = con.execute("SELECT * FROM historique WHERE nom NOT IN (SELECT nom FROM inactifs) "
+                              "ORDER BY date DESC LIMIT 15").fetchall()
         compte = compte_connecte(con)
+        proprios = proprietaires(con, [p["nom"] for p in m["persos"]])
         mes_noms = [n for n, a in proprios.items()
                     if compte and a["pseudo"].casefold() == compte["pseudo"].casefold()]
         donnees_courbe = courbe(con, mes_noms)
-        rangs = noms_rangs(con)
-        categories_morts, morts = classement_morts(con)
-        progression = progression_raids(con)
     exploits = {}
     for e in rows:
         exploits.setdefault(e["palier"], []).append(e)
     return render_template_string(
-        PAGE, guilde=NOM_GUILDE, persos=persos, paliers=PALIERS, exploits=exploits,
-        medailles=MEDAILLES, recents=recents, g24=g24, proprios=proprios, top=top, rangs=rangs,
-        avec_rangs=any(p["rang"] is not None for p in persos),
-        donnees_courbe=donnees_courbe, connecte=bool(compte), morts=morts, categories_morts=categories_morts,
-        progression=progression, date_courte=date_courte,
-        total24=sum(v for v in g24.values() if v > 0),
-        actifs=sum(1 for v in g24.values() if v > 0),
-        nb60=sum(1 for p in persos if p["niveau"] == 60),
-        moyenne=f"{sum(p['niveau'] for p in persos) / len(persos):.1f}" if persos else "—",
-        maj=max((p["maj"] for p in persos), default="")[:16].replace("T", " "),
-        classes={p["nom"]: p["classe"] for p in persos},
-        liste_classes=sorted({(cle_classe(p["classe"]), NOMS_CLASSES.get(cle_classe(p["classe"]), p["classe"]))
-                              for p in persos}, key=lambda c: c[1]),  # « Guerrier » et « Guerrière » regroupés
-        cle_classe=cle_classe,
-        couleur=lambda c: couleur(c, "#e6eefb"))  # texte clair par défaut dans le classement
+        PROGRESSION, guilde=NOM_GUILDE, titre="Progression", paliers=PALIERS, exploits=exploits, medailles=MEDAILLES,
+        recents=recents, donnees_courbe=donnees_courbe, connecte=bool(compte), **m)
+
+
+@app.route("/stats")
+def route_stats():
+    with db() as con:
+        categories_morts, morts = classement_morts(con)
+        top = contributeurs(con, 3)
+    return render_template_string(STATS, guilde=NOM_GUILDE, titre="Statistiques", morts=morts,
+                                  categories_morts=categories_morts, top=top, couleur=lambda c: couleur(c, "#e6eefb"))
 
 
 @app.route("/perso/<path:nom>")
@@ -2622,7 +2859,7 @@ def route_perso(nom):
         raids = raids_perso(con, nom, bool(DISCORD_SECRET and session.get("discord"))) if f else None
     if f is None:
         abort(404)
-    return render_template_string(FICHE, guilde=NOM_GUILDE, titre=nom, ordinal=ordinal, medailles=MEDAILLES,
+    return render_template_string(FICHE, guilde=NOM_GUILDE, titre=nom, titre_cache=True, ordinal=ordinal, medailles=MEDAILLES,
                                   date_lisible=date_lisible, metiers=metiers, metiers_lus=date_lisible(lu) if lu else None,
                                   raids=raids, date_courte=date_courte, **f)
 

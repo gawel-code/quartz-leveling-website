@@ -109,7 +109,8 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   plusieurs niveaux n'annonce que les paliers de 10 franchis + le plus haut niveau
   « simple » s'il dépasse le dernier palier. Seuls les paliers de 10 sont stockés
   dans `exploits` ; le tableau d'honneur affiche le top 3 (10–50) et tous les 60.
-- Routes : `/` (progression en raid, classement, tableau d'honneur, fil d'activité), `/icone/boss/<id>.jpg`, `/contribuer`
+- Routes : `/` (accueil : progression en raid, chiffres clés, fil d'activité, raccourcis), `/membres` (classement), `/progression`
+  (courbe, tableau d'honneur, dernières montées), `/stats` (morts, contributeurs), `/icone/boss/<id>.jpg`, `/contribuer`
   (formulaire), `POST /envoyer` (header `X-Cle`), `/collecter`, `/recap`,
   `/export.json`, `POST /reinitialiser` (vide progression, envois, associations et exclusions — pas `comptes` ni `rangs` —, copie dans
   `<DB>.avant-reset`) — ces quatre protégées par `?token=`.
@@ -177,14 +178,14 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
 - Contributeurs (v1.7.0) : `contributeurs(con, limite)` agrège `envois` par pseudo (hors `serveur`) :
   `montees` = somme de `nouveautes` (persos dont le niveau a monté, ou nouveaux, dans l'envoi : la
   montée est créditée au premier envoi qui l'apprend), `envois`, `lus`, `dernier` ; tri montées,
-  envois, date. Top 3 sur `/` (bloc « Meilleurs contributeurs », caché sans envoi, lien Discord si
+  envois, date. Top 3 sur `/stats` (v1.22.0 ; avant sur `/`) (bloc « Meilleurs contributeurs », caché sans envoi, lien Discord si
   compte relié), liste complète dans `/admin`. Remis à zéro avec la progression (table `envois`).
 - Courbe (v1.8.0) : `courbe(con, mes_noms)` → séries quotidiennes de `DEBUT_COURBE` (4/11/2026) à
   `aujourdhui()` (patchable dans les tests) ; axe jusqu'à `max(FIN_COURBE_MIN = 1/1/2027, aujourd'hui)`.
   Niveau d'un perso en fin de journée = dernier niveau de `historique` avant minuit (`bisect`).
   Séries : `n`, `moyenne`, `min`, `q1`, `mediane`, `q3` (`quantile()`, interpolation linéaire), `max`,
   + `persos` du joueur connecté (via `proprietaires()`), couleur de classe. Exclus ignorés. JSON dans
-  `<script id="donnees-courbe">`, dessiné en SVG par du JS maison dans `PAGE` (aucune bibliothèque) :
+  `<script id="donnees-courbe">`, dessiné en SVG par du JS maison (`COURBE_JS`, page Progression depuis la v1.22.0) (aucune bibliothèque) :
   bande Q1–Q3, moyenne, plus haut niveau, persos avec point final et étiquette (≤ 4), réticule +
   infobulle (`textContent`), clavier (←/→), redessin au redimensionnement, tableau dans `<details>`.
 - Exclusions (v1.8.0) : table `inactifs(nom PK, motif, date)`, `MOTIFS` mule/banque/autre.
@@ -219,7 +220,7 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   Bloc admin « Rangs de la guilde » : n° connus (`rangs` ∪ `personnages.rang`) + effectifs ; mention
   (v1.10.1) quand aucun perso n'a de rang (vu en prod le 30/10 : noms saisis, colonne cachée car
   les persos de Progress venaient d'une collecte v1.9.0 et l'API était coupée).
-  Accueil : colonne « Rang » seulement si un perso a un rang (`avec_rangs`), nom ou « Rang N ».
+  Page Membres (v1.22.0 ; avant l'accueil) : colonne « Rang » seulement si un perso a un rang (`avec_rangs`), nom ou « Rang N ».
   L'API ne fournit pas les noms des rangs ni les rôles (tank/soigneur/DPS).
 - Morts (v1.14.0) : `lire_api_blizzard()` → `(persos, dates, rangs, morts)` ; pour chaque profil en 200
   (seulement : un profil 404 n'a pas de statistiques), `{chemin_profil}/achievements/statistics` →
@@ -237,7 +238,7 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   « Morts causées par Vanndar Foudrepique » ⊂ Alterac, exclue des sommes par `STATS_INCLUSES`) : lignes avec
   `bg` et `hors_bg` = total − bg, **tri par `hors_bg`** (place de la fiche aussi), affichage `hors_bg` +
   « (+N BG) », colonne gardée. Vu le 26/11 : Souledge Forever 169 dont 120 en BG, Wagyu Steak 135 dont 110.
-  Accueil : bloc `#morts` (💀 au 1ᵉʳ, détail en `title`), caché sans
+  Page Statistiques (`/stats`, v1.22.0 ; avant l'accueil) : bloc `#morts` (💀 au 1ᵉʳ, détail en `title`), caché sans
   données ; fiche : bloc `#morts` (détail + place). Vidée par `reinitialiser()`, dans `/export.json`.
   L'API donne aussi (non exploités) : `experience` (XP dans le niveau), victimes, quêtes, donjons,
   métiers, voyages, consommables. **Pas de temps de jeu (`/played`)** nulle part dans l'API.
@@ -344,6 +345,24 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `icone_boss()` télécharge à la 1ʳᵉ demande dans `<dossier de la base>/icones/boss/<id>.jpg` (sous-dossier : hors
   `icones_presentes()`), échec mémorisé 1 h (`_icones_boss_echecs`) ; route `/icone/boss/<id>.jpg` limitée aux ids de
   `BOSS` ; `onerror` retire l'`<img>` (initiale du boss en repli).
+- Navigation (v1.22.0, maquette validée par Gaël le 13/12 : canevas https://claude.ai/artifact/NJP12jCvnheHyT3kQnKyVM) :
+  `ENTETE` commun = `<header class="accueil">` (bannière `.tete` + `.barre-nav`) sur l'accueil, `<header class="compact">`
+  (`.marque` + onglets) ailleurs, puis `.titre-bloc` (fil d'Ariane `.ariane` + `<h1 class="titre-page">`, classe `cache` si
+  `titre_cache`, utilisé par la fiche dont la carte d'identité sert de titre). `contexte()` fournit `navigation` (`NAVIGATION` :
+  clé, lien, libellé), `nav_actif` (`ONGLET_DE[request.endpoint]`, défaut `compte` : `/moi`, `/contribuer`, `/admin`),
+  `ariane` (`ARIANE` : fiche → Membres, raid → Raids) et `est_admin`. Onglet Métiers : absent sans `DISCORD_SECRET`, `CADENAS`
+  (SVG, `aria-label="connexion requise"`) si déconnecté. Menu du compte = `<details class="compte">` (fermé au clic ailleurs
+  par un petit script) ; déconnecté : `.connexion` « Connexion<span class="long"> Discord</span> » (« Discord » masqué
+  ≤ 640 px), sans Discord : « Envoyer mes données ». `PIED` contient le lien « Envoyer mes données ». Mobile (≤ 640 px) :
+  onglets sur une ligne défilante (`mask-image` en fondu), compte en avatar en haut à droite de la bannière, fil d'activité
+  sur deux lignes (`--c1` = largeur de la 1ʳᵉ colonne de `ul.fil`). Gabarits `ACCUEIL`, `MEMBRES`, `PROGRESSION`, `STATS`
+  (ex-`PAGE`, découpé), définis après `WOWHEAD_JS` ; `donnees_membres(con)` = classement et chiffres communs (hors exclus).
+  Fil d'activité : `activite(con, avec_loots, limite=12)` mêle `historique` (montées), `premieres_victoires(con)` (1ʳᵉ victoire
+  par encounterID ramené à id % 10000, sinon instance + nom ; aussi « Boss vaincus … dernier » de l'accueil), bilans de raid
+  (`resume_raid`, datés par `fin` sinon `date`) et loots (connectés, datés par leur raid) ; les montées prennent au plus
+  `limite // 2` places s'il y a d'autres événements. `date_fil()` : « 13/12 21:04 » ou « 13/12 ». Admin : sections
+  `data-onglet` (persos, rangs, comptes, contributeurs, maintenance), onglets `#onglets-admin` en JS (dernier onglet gardé dans
+  `sessionStorage`) ; sans JS, tout s'affiche.
 - Fiche personnage (v1.12.0) : route `/perso/<path:nom>` (nom URL-encodé, espaces des noms de
   famille → `%20` via `|urlencode`), gabarit `FICHE` avec `<base href="../">` (liens relatifs de
   `ENTETE`/`STYLE`). `fiche(con, nom)` → None si inconnu **ou exclu** (404), sinon `perso`,
@@ -352,7 +371,7 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `courbe` (= `courbe(con, [nom])`), `place` / `membres` (hors exclus), `rythme` (niveaux/jour entre
   premier et dernier niveau de `historique`, None si < 24 h depuis la v1.12.1 : vu en prod le 5/11, Gawel Zugzug
   2 → 7 en 1 h 30 affichait « 73,9 niveaux par jour »), `gain24`, `joueur`, `nom_rang`. `duree()`
-  formate « 45 min », « 6 h », « 1 j 12 h ». JS de la courbe partagé dans `COURBE_JS` (accueil + fiche).
+  formate « 45 min », « 6 h », « 1 j 12 h ». JS de la courbe partagé dans `COURBE_JS` (page Progression + fiche).
   Liens `a.lien-perso` dans le classement, le tableau d'honneur, le fil ; bouton « Fiche » sur `/moi`.
 - Stockage (v1.11.0) : `GUILDE_DB=/config/guilde.db` ; `secret.key` et `guilde.db.avant-reset` à côté
   (`cle_de_session()` suit le dossier de la base). `run.sh` déplace une fois `guilde.db`,
@@ -403,7 +422,12 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `external_hostname` = `ha.gawel.be`). Modifiable via `ha_manage_app(options=…)` en renvoyant
   **toute** la liste `additional_hosts`, puis redémarrage (le connecteur coupe ~1 min, normal).
 
-## État au 13 décembre 2026 (v1.19.2 déployée, v1.19.3, v1.20.0 et v1.21.0 en attente)
+## État au 13 décembre 2026 (v1.19.2 déployée, v1.19.3, v1.20.0, v1.21.0 et v1.22.0 en attente)
+- ⏳ v1.22.0 : réorganisation de la navigation (voir *Serveur*, Navigation), proposée et maquettée avec Gaël le 13/12
+  (choix par défaut retenus : pages Membres et Progression séparées, Métiers visible avec cadenas, « Envoyer mes données »
+  dans le menu du compte et le pied de page, admin en onglets). Vérifiée en local (données d'exemple, Playwright 1280 et 390 px :
+  aucun débordement, menu du compte, fil mélangé). Au déploiement : parcourir les onglets, le menu du compte (admin),
+  l'accueil sur téléphone ; les liens partagés vers `/#morts` mènent à l'accueil (classement des morts sur `/stats`).
 - ⏳ v1.21.0 : édition des raids ouverte aux rangs de guilde 1, 2 et 3 (option `rangs_raid`, voir *Serveur*, Raids). Test
   `test_raids_editables_par_les_rangs_1_a_3`. Au déploiement : vérifier que l'option `rangs_raid` apparaît (`1,2,3`) ; un
   officier doit avoir son compte Discord relié à son pseudo et son perso associé (`/moi`, `/admin`) pour en profiter.
@@ -653,6 +677,6 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
     Forever répondra ; statistiques de présence (% des raids, par joueur via `proprietaires`) et de loots ; noms français
     des raids et boss de Forever quand une source les donnera (Wowhead, journal Blizzard).
 12. Idées en attente : maquette
-    artefact pour présenter le projet à la guilde ; autres statistiques de l'API (victimes, quêtes,
+    artefact pour présenter le projet à la guilde ; page « Toute l'activité » (fil complet) ; autres statistiques de l'API (victimes, quêtes,
     donjons/boss, `experience` pour un niveau décimal) ; métiers : alerte quand une recette rare
     arrive dans la guilde ; annonce Discord du 1ᵉʳ au classement des morts.
