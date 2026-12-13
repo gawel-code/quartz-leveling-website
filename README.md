@@ -5,7 +5,7 @@ Site public de progression de la guilde **Quartz Forever** (Horde, serveur PvE) 
 classement des membres, tableau d'honneur des paliers, classement des morts, fil d'activité, annonces Discord
 et, pour les membres connectés, les métiers et recettes connues de la guilde.
 
-**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.20.0
+**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.21.0
 
 ## Fonctionnement
 
@@ -75,7 +75,7 @@ WoW + addon GuildExport ──► GuildExport.lua (SavedVariables, écrit à la 
   non, wipes, heure, durée, lien vers le combat), les participants groupés par classe (nombre de boss
   affrontés, @joueur, lien vers la fiche si le perso est connu ; un pick-up reste un simple nom) et les
   **loots par boss** (réservés aux membres connectés). Un raid = une instance : un rapport qui enchaîne
-  Onyxia et MC donne deux raids. Création par les admins et le rôle Discord `discord_role_raid` :
+  Onyxia et MC donne deux raids. Création par les admins, le rôle Discord `discord_role_raid` et les rangs de guilde de `rangs_raid` (1, 2 et 3 par défaut, v1.21.0 : compte relié dont un perso a ce rang) :
   **import d'un rapport Warcraft Logs** par son lien (combats de 10 joueurs ou plus, donjons ignorés ;
   annonce Discord « ⚔️ Cœur du Magma du 10/12/2026 : 9/10 boss tués, 38 participants »), ou raid créé à
   la main ; boss, participants (banc, retardataires) et loots s'ajoutent ou se retirent sur la page du
@@ -189,6 +189,7 @@ BattleTags), les noms des rangs, le cache des recettes, les raids ni les session
 | `bnet_royaume` / `bnet_guilde` | royaume et guilde lus (noms ou slugs) ; `bnet_guilde` vide = API désactivée ; `bnet_royaume` **vide pour Forever** (guildes sans royaume) |
 | `wcl_client_id` / `wcl_client_secret` | client API Warcraft Logs (www.warcraftlogs.com/api/clients) ; vide = import des rapports désactivé (création à la main seulement) |
 | `discord_role_raid` | rôle Discord qui peut créer et modifier les raids (en plus des admins), lu à la connexion : se reconnecter après l'avoir reçu ; vide = admins seulement |
+| `rangs_raid` | n° des rangs de guilde (0 = maître de guilde) qui peuvent aussi créer et modifier les raids, séparés par des virgules (défaut `1,2,3`) : compte Discord relié à un joueur dont un perso a l'un de ces rangs (rang lu par l'API ou l'addon, effet immédiat) ; vide = désactivé |
 
 **Warcraft Logs** (v1.19.0) : API v2 en `client_credentials`, donc rapports **publics ou non listés**
 seulement. Les rapports Forever (`forever.warcraftlogs.com/reports/<code>`) se lisent par leur code sur
@@ -285,6 +286,7 @@ pytest -q
 
 | Version | Changements |
 |---|---|
+| 1.21.0 | Raids : les rangs de guilde 1, 2 et 3 (option `rangs_raid`) peuvent créer et modifier les raids, comme les admins et le rôle `discord_role_raid` |
 | 1.20.0 | Accueil : bloc « Progression en raid » en tête de page, Hyjal Summit et Barrow Deeps séparés, une case par boss (portrait en couleur si tué, en gris sinon ; nombre de kills, premier et dernier kill) ; portraits de Warcraft Logs servis par le site |
 | 1.19.3 | Métiers : composants des recettes relus chaque jour (Blizzard les modifie sans changer de version de l'API : Flacon des Titans affiché 30 Gromsang / 10 Huiles au lieu de 20 / 6) ; icônes et qualité des objets gardées en cache ; fiche illisible conservée ; recettes modifiées notées dans le journal |
 | 1.19.2 | Raids : Barrow Deeps et Hyjal Summit (raids propres à Forever, 21 boss) reconnus à l'import Warcraft Logs et proposés à la saisie ; boss inconnu rangé sous la zone du rapport plutôt qu'en « Instance inconnue » |

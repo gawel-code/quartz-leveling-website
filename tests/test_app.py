@@ -1860,3 +1860,21 @@ def test_icone_de_boss_telechargee_une_fois(client, monkeypatch, tmp_path):
         del Reponse.content, Reponse.headers
     assert appels == ["https://assets.rpglogs.com/img/warcraft/bosses/3491-icon.jpg",
                       "https://assets.rpglogs.com/img/warcraft/bosses/3337-icon.jpg"]
+
+
+def test_raids_editables_par_les_rangs_1_a_3(raids_client, monkeypatch):
+    """v1.21.0 : un compte relié dont un perso a un rang de RANGS_RAID (1, 2, 3 par défaut) édite les raids."""
+    c, connecter, _ = raids_client
+    creer = {"action": "creer", "date": "2026-12-10", "instance": "Zul'Gurub"}
+    rangs = lambda r: (LUA2 + '\nGuildExportMesPersos = {\n["Grommash"] = "1793450000",\n}'
+                       f'\nGuildExportRangs = {{\n["Grommash"] = "{r}",\n}}')
+    connecter(nick="Gael")  # liaison automatique au pseudo Gael de cles.txt
+    envoyer(c, rangs(4))
+    assert c.post("/raids", data=creer).status_code == 403
+    envoyer(c, rangs(2))  # promu : effet immédiat, sans reconnexion
+    assert "Importer un rapport" in c.get("/raids").text
+    assert c.post("/raids", data=creer).status_code == 302
+    envoyer(c, rangs(0))  # hors liste (maître de guilde : admin ou rôle raid)
+    assert c.post("/raids", data=creer).status_code == 403
+    monkeypatch.setitem(c.application.view_functions["index"].__globals__, "RANGS_RAID", {0})
+    assert c.post("/raids", data=creer).status_code == 302
