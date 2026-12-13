@@ -5,7 +5,7 @@ Site public de progression de la guilde **Quartz Forever** (Horde, serveur PvE) 
 classement des membres, tableau d'honneur des paliers, classement des morts, fil d'activité, annonces Discord
 et, pour les membres connectés, les métiers et recettes connues de la guilde.
 
-**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.19.2
+**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.19.3
 
 ## Fonctionnement
 
@@ -156,7 +156,7 @@ Si l'option `token` est vide, les routes protégées sont fermées.
 Tables SQLite (`/config/guilde.db`, soit `/app_configs/ee5b467c_quartz_forever/` côté HA) : `personnages` (état courant), `historique` (une ligne
 par niveau atteint, avec sa date), `exploits` (paliers de 10, rang par date réelle),
 `envois` (journal des envois), `morts` (statistiques de morts de l'API, v1.14.0), `metiers` / `recettes_connues` (photo quotidienne de l'API, v1.16.0),
-`recettes` (fiches de recettes en français : objet, qualité, composants, icône ; cache jamais vidé), `reglages`
+`recettes` (fiches de recettes en français : objet, qualité, composants, icône ; cache jamais vidé, fiches relues à chaque lecture quotidienne des métiers depuis la v1.19.3), `reglages`
 (date de la dernière lecture des métiers), `icones_officielles` (icônes de spé et de classe, v1.17.0, gardées), `proprietaires` (perso → pseudo, source), `inactifs` (persos exclus :
 mules, banques), `raids` / `raid_boss` / `raid_participants` / `loots` (v1.19.0), `objets` (fiches d'objets en cache),
 `boss_connus` (instance d'un boss inconnu du site, retenue quand un officier la choisit), `comptes` (Discord ↔ pseudo, BattleTag lu sur Discord ou saisi ; clé créée sur le site, sinon
@@ -279,6 +279,7 @@ pytest -q
 
 | Version | Changements |
 |---|---|
+| 1.19.3 | Métiers : composants des recettes relus chaque jour (Blizzard les modifie sans changer de version de l'API : Flacon des Titans affiché 30 Gromsang / 10 Huiles au lieu de 20 / 6) ; icônes et qualité des objets gardées en cache ; fiche illisible conservée ; recettes modifiées notées dans le journal |
 | 1.19.2 | Raids : Barrow Deeps et Hyjal Summit (raids propres à Forever, 21 boss) reconnus à l'import Warcraft Logs et proposés à la saisie ; boss inconnu rangé sous la zone du rapport plutôt qu'en « Instance inconnue » |
 | 1.19.1 | Loots : objet affiché « [Nom] » à la couleur de sa qualité ; nom et qualité lus sur Wowhead quand la fiche Blizzard de l'objet manque (objets propres à Forever : icône présente, fiche en 404) ; objets restés sans nom relus à l'affichage du raid |
 | 1.19.0 | Raids : pages `/raids` et `/raids/<id>` (boss tués, wipes, participants par classe, loots par boss réservés aux membres connectés), import d'un rapport Warcraft Logs par son lien (un raid par instance, annonce Discord), création et saisie à la main (boss, participants, loots par lien Wowhead), bloc « Raids » sur la fiche ; options `wcl_client_id`, `wcl_client_secret`, `discord_role_raid` |
