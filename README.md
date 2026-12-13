@@ -5,7 +5,7 @@ Site public de progression de la guilde **Quartz Forever** (Horde, serveur PvE) 
 classement des membres, tableau d'honneur des paliers, classement des morts, fil d'activité, annonces Discord
 et, pour les membres connectés, les métiers et recettes connues de la guilde.
 
-**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.23.0
+**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.24.0
 
 ## Fonctionnement
 
@@ -95,7 +95,10 @@ WoW + addon GuildExport ──► GuildExport.lua (SavedVariables, écrit à la 
   Wowhead, inconnue = ignoré) de la même instance (« Hyjal Summit-20 Player »), du jour du raid
   à midi le lendemain, sont repris ; boss reconnu par son nom ou son premier mot (« Sylvestris and Stormwraith » →
   « Sylvestris Dusksong »), « Unknown » → Trash ; réponse et note reprises ; recoller le même export n'ajoute rien
-  (id de l'attribution, ou même objet pour le même receveur). Fiche
+  (id de l'attribution, ou même objet pour le même receveur). RCLootCouncil note le **dernier boss tué** au moment de
+  l'attribution (faux si les loots sont distribués plus tard) : chaque loot a une liste pour **changer son boss** (v1.24.0,
+  éditeurs) ; le site retient alors « objet → boss » pour l'instance et range cet objet sous ce boss aux imports suivants
+  (« Trash » n'est pas retenu et efface l'apprentissage de l'objet). Fiche
   personnage : bloc « Raids » (nombre, 5 derniers, loots reçus pour les membres connectés).
 - **Progression en raid** (v1.20.0) : premier bloc de l'accueil, une carte par raid de Forever (Hyjal Summit,
   Barrow Deeps : boss tués / total) et une case par boss avec son portrait (en couleur une fois tué, en gris
@@ -303,6 +306,7 @@ pytest -q
 
 | Version | Changements |
 |---|---|
+| 1.24.0 | Raids : boss d'un loot modifiable sur la page du raid ; la correction est retenue (objet → boss) et appliquée aux imports RCLootCouncil suivants |
 | 1.23.0 | Raids : import des loots épiques depuis un export JSON de RCLootCouncil collé sur la page du raid (instance et jour vérifiés, boss rapprochés, sans doublon) ; réponses Mainspec, Petite amélioration et Banque |
 | 1.22.0 | Navigation : barre commune à toutes les pages (Accueil, Raids, Membres, Progression, Métiers avec cadenas si déconnecté, Statistiques) et menu du compte (Mon compte, Envoyer mes données, Administration, Déconnexion) ; bannière sur l'accueil seulement, barre compacte et fil d'Ariane ailleurs ; l'ancienne page unique est découpée en Accueil, Membres, Progression et Statistiques ; fil d'activité mélangé sur l'accueil ; admin en onglets ; mise en page mobile (onglets défilants, menu du compte, fil sur deux lignes) |
 | 1.21.0 | Raids : les rangs de guilde 1, 2 et 3 (option `rangs_raid`) peuvent créer et modifier les raids, comme les admins et le rôle `discord_role_raid` |

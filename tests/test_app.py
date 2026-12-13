@@ -1999,3 +1999,32 @@ def test_import_rclootcouncil(raids_client):
     assert len(c.get("/export.json?token=tok").json["loots"]) == 4
     page = c.get("/raids/1").text
     assert "Petite amélioration" in page and "Banque" in page and "Sabre de Battlefell" not in page
+
+
+def test_boss_d_un_loot_corrige_et_appris(raids_client):
+    c, connecter, etat = raids_client
+    for id_ in (278271, 278537, 278273, 278206):
+        etat["objets"][id_] = (f"Objet {id_}", "EPIC", 135349)
+    connecter(ADMIN_ID)
+    c.post("/raids", data={"action": "creer", "date": "2026-12-13T21:00", "instance": "Hyjal Summit"})
+    for b in ("Time-Lost Battalion", "Sylvestris Dusksong"):
+        c.post("/raids/1", data={"action": "ajouter_boss", "nom": b, "tue": "1"})
+    c.post("/raids/1", data={"action": "importer_rclc", "rclc": json.dumps(RCLC)})
+    loots = {l["objet"]: l for l in c.get("/export.json?token=tok").json["loots"]}
+    assert 'name="action" value="boss_loot"' in c.get("/raids/1").text
+    # 278271 attribué après Sylvestris mais lâché par Time-Lost Battalion… et l'inverse pour 278537
+    r = c.post("/raids/1", data={"action": "boss_loot", "loot": str(loots[278537]["id"]), "boss": "Time-Lost Battalion"})
+    assert r.status_code == 200 and "Boss du loot : Time-Lost Battalion" in r.text
+    c.post("/raids/1", data={"action": "boss_loot", "loot": str(loots[278206]["id"]), "boss": "Trash"})
+    export = c.get("/export.json?token=tok").json
+    assert {l["objet"]: l["boss"] for l in export["loots"]}[278537] == "Time-Lost Battalion"
+    assert export["loot_boss"] == [{"objet": 278537, "instance": "Hyjal Summit", "boss": "Time-Lost Battalion",
+                                    "maj": export["loot_boss"][0]["maj"]}]
+    # Raid suivant : l'objet appris est rangé sous le bon boss malgré RCLC
+    c.post("/raids", data={"action": "creer", "date": "2026-12-20T21:00", "instance": "Hyjal Summit"})
+    suivant = [dict(e, date="2026/12/20", id=e["id"] + "b") for e in RCLC]
+    c.post("/raids/2", data={"action": "importer_rclc", "rclc": json.dumps(suivant)})
+    boss = {l["objet"]: l["boss"] for l in c.get("/export.json?token=tok").json["loots"] if l["raid"] == 2}
+    assert boss[278537] == "Time-Lost Battalion" and boss[278273] == "Sylvestris Dusksong"
+    # Loot inconnu
+    assert c.post("/raids/1", data={"action": "boss_loot", "loot": "999", "boss": "X"}).status_code == 400
