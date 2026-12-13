@@ -47,6 +47,9 @@ WCL_API = os.getenv("WCL_API") or "https://classic.warcraftlogs.com/api/v2/clien
 WCL_JETON = "https://www.warcraftlogs.com/oauth/token"
 WCL_SITE = "https://forever.warcraftlogs.com"
 DISCORD_ROLE_RAID = os.getenv("DISCORD_ROLE_RAID", "")
+# Rangs de la guilde (n° du roster, 0 = maître de guilde) qui peuvent aussi créer et modifier les raids (v1.21.0) :
+# un compte relié dont un perso a l'un de ces rangs. Lu en base à chaque requête (pas besoin de se reconnecter).
+RANGS_RAID = {int(x) for x in re.findall(r"\d+", os.getenv("RANGS_RAID", "1,2,3"))}
 PSEUDO_VALIDE = re.compile(r"^[^\s:|#]{2,24}$")
 BATTLETAG_VALIDE = re.compile(r"^[^\W\d_]\w{1,11}#\d{4,6}$")  # Nom#1234 : 2 à 12 caractères, pas d'espace
 PALIERS = [10, 20, 30, 40, 50, 60]
@@ -1674,8 +1677,25 @@ def raids_perso(con, nom, avec_loots):
 
 
 def peut_editer_raids():
+    """Admin, rôle Discord `discord_role_raid`, ou compte relié à un joueur dont un perso a un rang de RANGS_RAID."""
     d = session.get("discord")
-    return bool(DISCORD_SECRET and d) and (d["id"] in ADMINS or bool(d.get("raid")))
+    if not (DISCORD_SECRET and d):
+        return False
+    if d["id"] in ADMINS or d.get("raid"):
+        return True
+    return bool(RANGS_RAID) and rang_raid(d["id"])
+
+
+def rang_raid(discord_id):
+    """Vrai si le compte Discord est relié à un pseudo qui possède un perso d'un rang de RANGS_RAID."""
+    with db() as con:
+        compte = con.execute("SELECT pseudo FROM comptes WHERE discord_id=?", (discord_id,)).fetchone()
+        if not compte:
+            return False
+        marques = ",".join("?" * len(RANGS_RAID))
+        noms = [r[0] for r in con.execute(f"SELECT nom FROM personnages WHERE rang IN ({marques})", sorted(RANGS_RAID))]
+        pseudo = compte["pseudo"].casefold()
+        return any(p["pseudo"].casefold() == pseudo for p in proprietaires(con, noms).values())
 
 
 def date_saisie(texte):

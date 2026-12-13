@@ -322,7 +322,10 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   importé ignoré, `annoncer_raid()` (un message Discord par raid créé, rien ensuite). `modifier_raid()` : actions de la
   page ; changer l'instance d'un raid aux boss inconnus de `BOSS` les inscrit dans `boss_connus`.
   Droits : `peut_editer_raids()` = admin ou `session["discord"]["raid"]` (rôle `DISCORD_ROLE_RAID`, lu dans
-  `route_retour_discord()` : **se reconnecter** après avoir reçu le rôle). Loots visibles seulement avec une session
+  `route_retour_discord()` : **se reconnecter** après avoir reçu le rôle) ou, depuis la v1.21.0 (demandé par Gaël le 13/12),
+  `rang_raid()` : compte relié (`comptes.pseudo`) à un joueur qui possède (`proprietaires()`, source `nom` comprise) un perso
+  dont `personnages.rang` ∈ `RANGS_RAID` (option `rangs_raid`, défaut `1,2,3` ; vide = désactivé), lu en base à chaque
+  requête (pas de reconnexion ; un perso exclu compte aussi). Loots visibles seulement avec une session
   Discord (`detail_raid(..., avec_loots)`, `raids_perso()`). Gabarits `RAIDS_PAGE`, `RAID_PAGE` (`<base href="../">`,
   macros `RECETTE` réutilisées pour les objets, `WOWHEAD_JS`) ; bloc `#raids` de la fiche ; lien « Raids » dans `ENTETE`.
   Saisie des loots : 5 lignes (`objet` = lien Wowhead `item=<id>` ou id, `id_objet()`), une ligne invalide annule tout.
@@ -360,7 +363,7 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `GUILDE_CLES=/config/cles.txt`, `GUILDE_EXPORT`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`,
   `DISCORD_SERVEUR_ID`, `DISCORD_ROLE_ID`, `DISCORD_ADMINS`, `BNET_CLIENT_ID`, `BNET_CLIENT_SECRET`,
   `BNET_REGION` (`eu`), `BNET_ESPACE` (`classic1x`), `BNET_VERSION_STATIC` (vide), `BNET_ROYAUME`, `BNET_GUILDE`,
-  `WCL_CLIENT_ID`, `WCL_CLIENT_SECRET`, `DISCORD_ROLE_RAID` (v1.19.0 ; `WCL_API` surchargeable, non exposée). Webhook vide = messages
+  `WCL_CLIENT_ID`, `WCL_CLIENT_SECRET`, `DISCORD_ROLE_RAID` (v1.19.0), `RANGS_RAID` (v1.21.0 ; `WCL_API` surchargeable, non exposée). Webhook vide = messages
   seulement dans le journal (mode test).
 - Version (v1.4.3) : `VERSION` est lue dans `config.yaml` (copié dans l'image par le Dockerfile),
   affichée en pied de page (`PIED`) et ajoutée aux URL des images (`logo.png?v=…`,
@@ -400,7 +403,10 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `external_hostname` = `ha.gawel.be`). Modifiable via `ha_manage_app(options=…)` en renvoyant
   **toute** la liste `additional_hosts`, puis redémarrage (le connecteur coupe ~1 min, normal).
 
-## État au 13 décembre 2026 (v1.19.2 déployée, v1.19.3 et v1.20.0 en attente)
+## État au 13 décembre 2026 (v1.19.2 déployée, v1.19.3, v1.20.0 et v1.21.0 en attente)
+- ⏳ v1.21.0 : édition des raids ouverte aux rangs de guilde 1, 2 et 3 (option `rangs_raid`, voir *Serveur*, Raids). Test
+  `test_raids_editables_par_les_rangs_1_a_3`. Au déploiement : vérifier que l'option `rangs_raid` apparaît (`1,2,3`) ; un
+  officier doit avoir son compte Discord relié à son pseudo et son perso associé (`/moi`, `/admin`) pour en profiter.
 - ⏳ v1.20.0 : progression en raid en tête de l'accueil (voir *Serveur*). Rendu vérifié en local avec des données
   d'exemple et les vrais portraits WCL. Au déploiement : vérifier l'accueil (bloc en tête, portraits servis par
   `/icone/boss/…`, journal sans « Icône de boss … » en erreur) ; la progression reflète les raids déjà saisis.
