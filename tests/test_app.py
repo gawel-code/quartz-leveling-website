@@ -1,5 +1,6 @@
 """Tests du serveur. Lancer : pip install flask requests pytest && pytest -q"""
 import datetime
+import json
 import html
 import re
 from urllib.parse import parse_qs, urlsplit
@@ -1948,3 +1949,45 @@ def test_fil_d_activite_garde_les_raids_visibles(client):
         con.execute("INSERT INTO raids(id, date, instance) VALUES(1, '2026-12-01', 'Barrow Deeps')")
         fil = g["activite"](con, False)
     assert len(fil) == 12 and fil[-1]["type"] == "raid" and sum(a["type"] == "niveau" for a in fil) == 11
+
+
+RCLC = [  # extrait de l'export de RCLootCouncil du 13/12 (Hyjal Summit)
+    {"player": "Jazeel Sorrowbane", "date": "2026/12/13", "time": "23:26:00", "id": "1797200851-6", "itemID": 278271,
+     "response": "Mainspec/Need", "instance": "Hyjal Summit-20 Player", "boss": "Time-Lost Battalion",
+     "note": "Je pense que c'est BIS Phase", "isAwardReason": "false"},
+    {"player": "Jazeel Sorrowbane", "date": "2026/12/13", "time": "23:47:00", "id": "1797202233-10", "itemID": 278537,
+     "response": "Minor Upgrade", "instance": "Hyjal Summit-20 Player", "boss": "Sylvestris and Stormwraith", "note": ""},
+    {"player": "Anar Forever", "date": "2026/12/13", "time": "21:20:00", "id": "1797193340-0", "itemID": 15220,
+     "response": "Banking", "instance": "Hyjal Summit-20 Player", "boss": "Unknown", "note": "", "isAwardReason": "true"},
+    {"player": "Souledge Forever", "date": "2026/12/13", "time": "23:46:00", "id": "1797202145-9", "itemID": 278273,
+     "response": "Offspec/Greed", "instance": "Hyjal Summit-20 Player", "boss": "Sylvestris and Stormwraith", "note": "off spé"},
+    {"player": "Wagyu Steak", "date": "2026/12/06", "time": "22:00:00", "id": "1796600000-1", "itemID": 278239,
+     "response": "Mainspec/Need", "instance": "Hyjal Summit-20 Player", "boss": "Time-Lost Battalion"},  # autre soir
+    {"player": "Wagyu Steak", "date": "2026/12/13", "time": "22:00:00", "id": "1797190000-1", "itemID": 278240,
+     "response": "Mainspec/Need", "instance": "Barrow Deeps-10 Player", "boss": "Chillhowl"},  # autre instance
+]
+
+
+def test_import_rclootcouncil(raids_client):
+    c, connecter, _ = raids_client
+    connecter(ADMIN_ID)
+    c.post("/raids", data={"action": "creer", "date": "2026-12-13T21:00", "instance": "Hyjal Summit"})
+    c.post("/raids/1", data={"action": "ajouter_boss", "nom": "Time-Lost Battalion", "tue": "1"})
+    assert "Importer depuis RCLootCouncil" in c.get("/raids/1").text
+    r = c.post("/raids/1", data={"action": "importer_rclc", "rclc": "pas du json"})
+    assert r.status_code == 400 and "illisible" in r.text
+    r = c.post("/raids/1", data={"action": "importer_rclc", "rclc": json.dumps(RCLC)})
+    assert r.status_code == 200 and "4 loots importés depuis RCLootCouncil (2 d&#39;un autre raid ou d&#39;un autre jour ignorés)" in r.text
+    loots = {l["objet"]: l for l in c.get("/export.json?token=tok").json["loots"]}
+    assert set(loots) == {278271, 278537, 15220, 278273}
+    assert (loots[278271]["boss"], loots[278271]["reponse"], loots[278271]["note"]) == (
+        "Time-Lost Battalion", "mainspec", "Je pense que c'est BIS Phase")
+    assert (loots[278537]["boss"], loots[278537]["reponse"]) == ("Sylvestris Dusksong", "mineur")
+    assert (loots[15220]["boss"], loots[15220]["reponse"], loots[15220]["receveur"]) == ("Trash", "banque", "Anar Forever")
+    assert loots[278273]["reponse"] == "offspec" and loots[278271]["rclc"] == "1797200851-6"
+    # Recoller le même export n'ajoute rien
+    r = c.post("/raids/1", data={"action": "importer_rclc", "rclc": json.dumps(RCLC)})
+    assert r.status_code == 400 and "4 déjà présents" in r.text
+    assert len(c.get("/export.json?token=tok").json["loots"]) == 4
+    page = c.get("/raids/1").text
+    assert "Petite amélioration" in page and "Banque" in page

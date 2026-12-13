@@ -5,7 +5,7 @@ Site public de progression de la guilde **Quartz Forever** (Horde, serveur PvE) 
 classement des membres, tableau d'honneur des paliers, classement des morts, fil d'activité, annonces Discord
 et, pour les membres connectés, les métiers et recettes connues de la guilde.
 
-**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.22.0
+**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.23.0
 
 ## Fonctionnement
 
@@ -89,7 +89,12 @@ WoW + addon GuildExport ──► GuildExport.lua (SavedVariables, écrit à la 
   la main ; boss, participants (banc, retardataires) et loots s'ajoutent ou se retirent sur la page du
   raid. Loot : lien Wowhead ou numéro de l'objet (nom français, qualité et icône lus sur l'API Blizzard ; nom et
   qualité sur Wowhead si la fiche Blizzard manque, cas des objets propres à Forever), affiché « [Nom] » à la couleur de sa qualité,
-  boss ou « Trash », receveur, réponse (BiS, Upgrade, Offspec, Désenchant, Autre), note. Fiche
+  boss ou « Trash », receveur, réponse (BiS, Mainspec, Upgrade, Petite amélioration, Offspec, Banque, Désenchant, Autre), note.
+  **Import RCLootCouncil** (v1.23.0) : sur la page du raid, « Importer depuis RCLootCouncil » → coller l'export JSON
+  (`/rc history` → Exporter en JSON) ; seuls les loots de la même instance (« Hyjal Summit-20 Player »), du jour du raid
+  à midi le lendemain, sont repris ; boss reconnu par son nom ou son premier mot (« Sylvestris and Stormwraith » →
+  « Sylvestris Dusksong »), « Unknown » → Trash ; réponse et note reprises ; recoller le même export n'ajoute rien
+  (id de l'attribution, ou même objet pour le même receveur). Fiche
   personnage : bloc « Raids » (nombre, 5 derniers, loots reçus pour les membres connectés).
 - **Progression en raid** (v1.20.0) : premier bloc de l'accueil, une carte par raid de Forever (Hyjal Summit,
   Barrow Deeps : boss tués / total) et une case par boss avec son portrait (en couleur une fois tué, en gris
@@ -297,6 +302,7 @@ pytest -q
 
 | Version | Changements |
 |---|---|
+| 1.23.0 | Raids : import des loots depuis un export JSON de RCLootCouncil collé sur la page du raid (instance et jour vérifiés, boss rapprochés, sans doublon) ; réponses Mainspec, Petite amélioration et Banque |
 | 1.22.0 | Navigation : barre commune à toutes les pages (Accueil, Raids, Membres, Progression, Métiers avec cadenas si déconnecté, Statistiques) et menu du compte (Mon compte, Envoyer mes données, Administration, Déconnexion) ; bannière sur l'accueil seulement, barre compacte et fil d'Ariane ailleurs ; l'ancienne page unique est découpée en Accueil, Membres, Progression et Statistiques ; fil d'activité mélangé sur l'accueil ; admin en onglets ; mise en page mobile (onglets défilants, menu du compte, fil sur deux lignes) |
 | 1.21.0 | Raids : les rangs de guilde 1, 2 et 3 (option `rangs_raid`) peuvent créer et modifier les raids, comme les admins et le rôle `discord_role_raid` |
 | 1.20.0 | Accueil : bloc « Progression en raid » en tête de page, Hyjal Summit et Barrow Deeps séparés, une case par boss (portrait en couleur si tué, en gris sinon ; nombre de kills, premier et dernier kill) ; portraits de Warcraft Logs servis par le site |
