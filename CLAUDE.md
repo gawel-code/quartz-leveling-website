@@ -110,7 +110,7 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   « simple » s'il dépasse le dernier palier. Seuls les paliers de 10 sont stockés
   dans `exploits` ; le tableau d'honneur affiche le top 3 (10–50) et tous les 60.
 - Routes : `/` (accueil : progression en raid, chiffres clés, fil d'activité, raccourcis), `/membres` (classement), `/progression`
-  (courbe, tableau d'honneur, dernières montées), `/stats` (morts, contributeurs), `/icone/boss/<id>.jpg`, `/contribuer`
+  (courbe, tableau d'honneur, dernières montées), `/stats` (morts, donjons et raids, boss, contributeurs), `/icone/boss/<id>.jpg`, `/contribuer`
   (formulaire), `POST /envoyer` (header `X-Cle`), `/collecter`, `/recap`,
   `/export.json`, `POST /reinitialiser` (vide progression, envois, associations et exclusions — pas `comptes` ni `rangs` —, copie dans
   `<DB>.avant-reset`) — ces quatre protégées par `?token=`.
