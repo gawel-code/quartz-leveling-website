@@ -1178,11 +1178,21 @@ def test_records_de_la_guilde(blizzard, monkeypatch):
     olich = c.get("/perso/Olich%20Ier").text
     assert 'id="records"' in olich and "Câlins" in olich and "Quêtes achevées" not in olich  # égalité aux câlins
     assert 'id="records"' not in c.get("/perso/Wagyu%20Steak").text
+    # v1.27.0 : classement complet d'un record, place partagée en cas d'égalité, liens depuis /stats et la fiche
+    assert 'href="stats/98"' in page and 'href="stats/1042"' in olich
+    complet = c.get("/stats/98").text
+    assert "Quêtes achevées" in complet and "Wagyu Steak" in complet and "Gawel Zugzug" in complet
+    assert complet.index("Cart Forsaken") < complet.index("Olich Ier") < complet.index("Wagyu Steak") < complet.index("Gawel Zugzug")
+    with g["db"]() as con:
+        assert [(l["place"], l["nom"]) for l in g["classement_record"](con, 1042)["lignes"]] == [(1, "Cart Forsaken"), (1, "Olich Ier")]
+        assert g["classement_record"](con, 1489) is None  # pas un record
+    assert c.get("/stats/1489").status_code == 404 and c.get("/stats/9999").status_code == 404
     admin(c)
     c.post("/admin", data={"action": "desactiver", "nom": "Cart Forsaken", "motif": "mule"})
     with g["db"]() as con:
         rec = g["records_guilde"](con)
     assert rec[0]["records"][0]["podium"][0]["nom"] == "Olich Ier"
+    assert "Cart Forsaken" not in c.get("/stats/98").text
 
 
 def test_pas_de_classement_des_morts_sans_donnees(client):

@@ -110,7 +110,7 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   « simple » s'il dépasse le dernier palier. Seuls les paliers de 10 sont stockés
   dans `exploits` ; le tableau d'honneur affiche le top 3 (10–50) et tous les 60.
 - Routes : `/` (accueil : progression en raid, chiffres clés, fil d'activité, raccourcis), `/membres` (classement), `/progression`
-  (courbe, tableau d'honneur, dernières montées), `/stats` (records, morts, donjons et raids, boss, contributeurs), `/icone/boss/<id>.jpg`, `/contribuer`
+  (courbe, tableau d'honneur, dernières montées), `/stats` (records, morts, donjons et raids, boss, contributeurs), `/stats/<id>` (classement complet d'un record), `/icone/boss/<id>.jpg`, `/contribuer`
   (formulaire), `POST /envoyer` (header `X-Cle`), `/collecter`, `/recap`,
   `/export.json`, `POST /reinitialiser` (vide progression, envois, associations et exclusions — pas `comptes` ni `rangs` —, copie dans
   `<DB>.avant-reset`) — ces quatre protégées par `?token=`.
@@ -259,6 +259,11 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `records_de(con, nom)` → [(libellé, valeur)] où le perso est 1ᵉʳ (égalité comprise). `/stats` : bloc `#records` en
   tête (`.records` en grille, 2 colonnes ≤ 640 px ; classes `.rec-titre`, pas `.r-titre` qui porte une flèche ailleurs) ;
   fiche : bloc `#records` avant `#donjons`. Rejoué le 21/12 : 33 records remplis, Lendive Forever en détient 7.
+  Classement complet (v1.27.0, demandé par Gaël le 21/12) : route `/stats/<int:stat>` (`route_record`, 404 hors `RECORDS`),
+  `classement_record(con, stat)` → `{stat, groupe, libelle, total, lignes: [{place, nom, classe, n}]}` (valeur > 0, hors
+  exclus, place partagée 1, 1, 3), gabarit `RECORD_PAGE` (`<base href="../">`, `ONGLET_DE` → stats, `ARIANE` →
+  Statistiques, raccourcis `.liste-records` du groupe, `table.classement-record` dont la colonne « Part » est masquée
+  ≤ 640 px). Liens : `a.rec-titre` des cartes de `/stats`, records de la fiche (`records_de()` → (stat, libellé, n)).
 - Spécialisations (v1.15.0) : 4ᵉ valeur de `lire_api_blizzard()` = `details = {nom: {"morts", "spe"}}`
   (profil en 200 seulement ; 3 requêtes par membre : profil, statistiques, spés, lues en parallèle par
   `lire_profil()` depuis la v1.15.1 : garder la collecte sous les 10 s du `rest_command`). `{chemin_profil}/specializations`
@@ -455,13 +460,17 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `external_hostname` = `ha.gawel.be`). Modifiable via `ha_manage_app(options=…)` en renvoyant
   **toute** la liste `additional_hosts`, puis redémarrage (le connecteur coupe ~1 min, normal).
 
-## État au 21 décembre 2026 (v1.23.0 déployée au moins ; v1.24.0 et v1.25.0 mergées, déploiement à vérifier ; v1.26.0 en attente)
-- ⏳ v1.26.0 : records de la guilde (voir *Serveur*, Records), demandé par Gaël le 21/12. Test `test_records_de_la_guilde`,
-  rejouée sur les statistiques réelles (rendu à 1280 et 390 px). Au déploiement : `/stats#records` et la fiche de Lendive Forever.
-- ⏳ v1.25.0 (mergée le 21/12, PR #65 ; pas de connecteur HA dans la session : mise à jour automatique) : donjons et raids par perso (voir *Serveur*, Statistiques), demandé par Gaël le 21/12. Test
+## État au 21 décembre 2026 (v1.26.0 déployée ; v1.27.0 en attente)
+- ⏳ v1.27.0 : classement complet de chaque record (voir *Serveur*, Records), demandé par Gaël le 21/12 après avoir vu les
+  records en ligne. Test dans `test_records_de_la_guilde`, rendu vérifié à 1280 et 390 px sur une collecte réelle.
+- ✅ v1.26.0 (mergée le 21/12, PR #66) : records de la guilde. **Déployée** (pied « v1.26.0 » vu par Gaël le 21/12) ; les blocs
+  sont apparus après une collecte forcée (`rest_command.quartz_collecter`) : la table `statistiques` ne se remplit qu'à la
+  collecte. Rejouée de bout en bout contre l'API le 21/12 : collecte ≈ 22 s depuis la session (au-delà des 10 s du
+  `rest_command`, qui peut répondre « Timeout » alors que la collecte aboutit).
+- ✅ v1.25.0 (mergée le 21/12, PR #65 ; déployée avec la v1.26.0, blocs visibles selon Gaël) : donjons et raids par perso (voir *Serveur*, Statistiques), demandé par Gaël le 21/12. Test
   `test_donjons_et_raids_lus_par_l_api`, rejouée sur les statistiques réelles des 57 profils publiés (rendu à 1280 et 390 px).
   Au déploiement : la 1ʳᵉ collecte remplit `statistiques` ; vérifier `/stats#donjons` et une fiche.
-- ⏳ v1.24.0 : boss d'un loot modifiable et appris (voir *Serveur*, Raids), choisi avec Gaël le 14/12 parmi édition / tables
+- ✅ v1.24.0 (déployée avec les suivantes, non vérifiée) : boss d'un loot modifiable et appris (voir *Serveur*, Raids), choisi avec Gaël le 14/12 parmi édition / tables
   Wowhead / suppression. Test `test_boss_d_un_loot_corrige_et_appris`, rendu vérifié en local (1000 et 390 px). Au déploiement :
   corriger les boss des loots du raid Hyjal du 13/12 (`/raids/3`), vérifier `loot_boss` dans `/export.json`.
 - ✅ v1.23.0 (mergée le 13/12, PR #63) : import des loots RCLootCouncil (voir *Serveur*, Raids), demandé par Gaël le 13/12 avec
