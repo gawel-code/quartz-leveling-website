@@ -2,10 +2,10 @@
 
 Site public de progression de la guilde **Quartz Forever** (Horde, serveur PvE) sur
 **World of Warcraft: Forever** (lancement le 5 novembre 2026, niveau max 60) :
-classement des membres, tableau d'honneur des paliers, classement des morts, donjons et raids, fil d'activité, annonces Discord
+classement des membres, tableau d'honneur des paliers, classement des morts, donjons et raids, records de la guilde, fil d'activité, annonces Discord
 et, pour les membres connectés, les métiers et recettes connues de la guilde.
 
-**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.25.0
+**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.26.0
 
 ## Fonctionnement
 
@@ -158,7 +158,7 @@ Flask + SQLite, servi par gunicorn (1 worker) sur le port 8080.
 | `GET /` | public | accueil : bannière, progression en raid, chiffres clés, fil d'activité (montées de niveau, premières victoires sur un boss, raids ; loots pour les membres connectés), raccourcis vers les autres pages |
 | `GET /membres` | public | classement des personnages (filtre par classe, rang, @joueur), lien vers chaque fiche |
 | `GET /progression` | public | courbe de la guilde, tableau d'honneur (Panthéon du 60, top 3 par palier), dernières montées de niveau |
-| `GET /stats` | public | classement des morts, donjons et raids (entrées, boss de fin vaincus), boss de la guilde, meilleurs contributeurs |
+| `GET /stats` | public | records de la guilde, classement des morts, donjons et raids (entrées, boss de fin vaincus), boss de la guilde, meilleurs contributeurs |
 | `GET /icone/boss/<id>.jpg` | public | portrait d'un boss des raids connus (téléchargé une fois chez Warcraft Logs ; 404 si indisponible) |
 | `GET /perso/<nom>` | public | fiche d'un personnage (404 si inconnu ou exclu) ; bloc « Métiers » pour les membres connectés |
 | `GET /metiers` | session Discord | recettes connues dans la guilde, par métier (sinon redirection vers la connexion Discord ; 404 si la connexion Discord est désactivée) |
@@ -261,6 +261,13 @@ Statistiques classe les persos par **instances** = entrées en donjon à 5 + rai
 Blizzard compte des entrées, pas des instances terminées ; rien n'est daté. L'API ne donne **aucune
 statistique d'or** (vérifié le 21/12 sur 57 profils).
 
+**Records de la guilde** (v1.26.0) : en tête de la page Statistiques, une carte par statistique de la table
+`statistiques` (liste `RECORDS`, en six groupes : aventure, joueur contre joueur, butin et collection, consommables,
+voyages, pour rire) avec le podium des 3 premiers (égalité : ordre alphabétique) et le total de la guilde ; les
+statistiques dont la valeur est un identifiant (« Continent où… », « Bandage le plus utilisé ») sont écartées, un
+record sans valeur est masqué, les persos exclus ne comptent pas. La fiche liste les records détenus (1ᵉʳ, seul ou
+à égalité).
+
 **Spécialisations** (v1.15.0) : la collecte lit aussi `/profile/wow/character/{slug}/specializations`
 (une requête de plus par membre au profil publié). Comme sur Classic, l'API donne les arbres de talents
 du groupe actif avec le rang de chaque talent : la spé retenue est l'arbre le plus fourni (égalité : le
@@ -315,6 +322,7 @@ pytest -q
 
 | Version | Changements |
 |---|---|
+| 1.26.0 | Records de la guilde sur `/stats` (33 statistiques en six groupes, podium de 3, total de la guilde) et records détenus sur la fiche |
 | 1.25.0 | Statistiques : classement des donjons et raids (entrées en donjon à 5, raids à 10, 20 et 40, boss de fin vaincus) et boss de fin de la guilde sur `/stats`, bloc « Donjons et raids » sur la fiche ; toutes les statistiques du profil Blizzard gardées (table `statistiques`, vidée par la remise à zéro, dans `/export.json`) |
 | 1.24.0 | Raids : boss d'un loot modifiable sur la page du raid ; la correction est retenue (objet → boss) et appliquée aux imports RCLootCouncil suivants |
 | 1.23.0 | Raids : import des loots épiques depuis un export JSON de RCLootCouncil collé sur la page du raid (instance et jour vérifiés, boss rapprochés, sans doublon) ; réponses Mainspec, Petite amélioration et Banque |

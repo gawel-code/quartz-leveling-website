@@ -1139,6 +1139,52 @@ def test_donjons_et_raids_lus_par_l_api(blizzard, monkeypatch):
     assert c.get("/export.json?token=tok").json["statistiques"] == []
 
 
+# ---------- Records de la guilde (v1.26.0) ----------
+def stats_records(**valeurs):
+    """Réponse /achievements/statistics avec des compteurs (forme vue le 21/12) : quêtes (98), câlins (1042)."""
+    d = stats_morts(0)
+    ids = {"quetes": (98, "Quêtes achevées", "Quêtes"), "calins": (1042, "Nombre de câlins", "Social"),
+           "continent": (1489, "Continent où vous avez infligé le plus de coups fatals", "Victimes")}
+    for cle, n in valeurs.items():
+        sid, nom, cat = ids[cle]
+        d["categories"].append({"id": sid, "name": cat, "statistics": [{"id": sid, "name": nom, "quantity": float(n)}]})
+    return d
+
+
+def test_records_de_la_guilde(blizzard, monkeypatch):
+    """v1.26.0 : records par statistique (podium de 3, total de la guilde) sur /stats, records détenus sur la fiche ;
+    stats non listées (ids) ignorées, valeur nulle omise, égalité par ordre alphabétique, exclus ignorés."""
+    c, etat = blizzard
+    g = c.application.view_functions["index"].__globals__
+    monkeypatch.setitem(g, "BNET_ROYAUME", "")
+    etat["roster"] = [membre_sans_royaume("Olich", "Ier", 21, classe=7), membre_sans_royaume("Cart", "Forsaken", 12),
+                      membre_sans_royaume("Gawel", "Zugzug", 7, race=2), membre_sans_royaume("Wagyu", "Steak", 30)]
+    etat["profils"] = {"Olich-Ier": (21, 0), "Cart-Forsaken": (12, 0), "Gawel-Zugzug": (7, 0), "Wagyu-Steak": (30, 0)}
+    etat["morts"] = {"olich-ier": stats_records(quetes=966, calins=2, continent=3499),
+                     "cart-forsaken": stats_records(quetes=1200, calins=2),
+                     "gawel-zugzug": stats_records(quetes=40, calins=0),
+                     "wagyu-steak": stats_records(quetes=500)}
+    c.get("/collecter?token=tok")
+    with g["db"]() as con:
+        rec = g["records_guilde"](con)
+    par_stat = {r["stat"]: r for gr in rec for r in gr["records"]}
+    assert set(par_stat) == {98, 1042}  # 1489 = un id de continent, pas un compteur
+    assert [(p["nom"], p["n"]) for p in par_stat[98]["podium"]] == [("Cart Forsaken", 1200), ("Olich Ier", 966), ("Wagyu Steak", 500)]
+    assert par_stat[98]["total"] == 2706
+    assert [p["nom"] for p in par_stat[1042]["podium"]] == ["Cart Forsaken", "Olich Ier"]  # Gawel à 0 : absent
+    assert [gr["groupe"] for gr in rec] == ["Aventure", "Pour rire"]
+    page = c.get("/stats").text
+    assert 'id="records"' in page and "Quêtes achevées" in page and "1\u202f200" in page and "Guilde" in page
+    olich = c.get("/perso/Olich%20Ier").text
+    assert 'id="records"' in olich and "Câlins" in olich and "Quêtes achevées" not in olich  # égalité aux câlins
+    assert 'id="records"' not in c.get("/perso/Wagyu%20Steak").text
+    admin(c)
+    c.post("/admin", data={"action": "desactiver", "nom": "Cart Forsaken", "motif": "mule"})
+    with g["db"]() as con:
+        rec = g["records_guilde"](con)
+    assert rec[0]["records"][0]["podium"][0]["nom"] == "Olich Ier"
+
+
 def test_pas_de_classement_des_morts_sans_donnees(client):
     envoyer(client, LUA1)
     assert "Classement des morts" not in client.get("/stats").text

@@ -110,7 +110,7 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   « simple » s'il dépasse le dernier palier. Seuls les paliers de 10 sont stockés
   dans `exploits` ; le tableau d'honneur affiche le top 3 (10–50) et tous les 60.
 - Routes : `/` (accueil : progression en raid, chiffres clés, fil d'activité, raccourcis), `/membres` (classement), `/progression`
-  (courbe, tableau d'honneur, dernières montées), `/stats` (morts, donjons et raids, boss, contributeurs), `/icone/boss/<id>.jpg`, `/contribuer`
+  (courbe, tableau d'honneur, dernières montées), `/stats` (records, morts, donjons et raids, boss, contributeurs), `/icone/boss/<id>.jpg`, `/contribuer`
   (formulaire), `POST /envoyer` (header `X-Cle`), `/collecter`, `/recap`,
   `/export.json`, `POST /reinitialiser` (vide progression, envois, associations et exclusions — pas `comptes` ni `rangs` —, copie dans
   `<DB>.avant-reset`) — ces quatre protégées par `?token=`.
@@ -252,7 +252,13 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `(lignes, boss)` hors exclus, tri par `instances` (somme des entrées), puis boss vaincus ; boss de la guilde triés par
   nombre de persos. `/stats` : blocs `#donjons` et `#boss` ; fiche : bloc `#donjons` (`table.boss-guilde` sans `min-width`).
   Vu le 21/12 : 50 persos, 3 711 instances, 27 boss ; Lendive Forever 802 donjons et 623 Theradras (Maraudon).
-  Le reste de la table (quêtes, victimes, BG gagnés, consommables, voyages, réputations, épiques…) n'est pas encore affiché.
+- Records de la guilde (v1.26.0, demandé par Gaël le 21/12) : `RECORDS` = [(groupe, [(stat, libellé court)])], 33 stats en
+  6 groupes (Aventure, Joueur contre joueur, Butin et collection, Consommables, Voyages, Pour rire), **compteurs seulement**
+  (pas 1489 / 1336 / 1719 / 1716 / 1339 / 1125 / 1458 : valeurs = ids). `records_guilde(con)` → groupes de records
+  `{stat, libelle, total, podium}` (`PODIUM` = 3, `quantite > 0`, hors exclus, égalité A→Z), record / groupe vide omis ;
+  `records_de(con, nom)` → [(libellé, valeur)] où le perso est 1ᵉʳ (égalité comprise). `/stats` : bloc `#records` en
+  tête (`.records` en grille, 2 colonnes ≤ 640 px ; classes `.rec-titre`, pas `.r-titre` qui porte une flèche ailleurs) ;
+  fiche : bloc `#records` avant `#donjons`. Rejoué le 21/12 : 33 records remplis, Lendive Forever en détient 7.
 - Spécialisations (v1.15.0) : 4ᵉ valeur de `lire_api_blizzard()` = `details = {nom: {"morts", "spe"}}`
   (profil en 200 seulement ; 3 requêtes par membre : profil, statistiques, spés, lues en parallèle par
   `lire_profil()` depuis la v1.15.1 : garder la collecte sous les 10 s du `rest_command`). `{chemin_profil}/specializations`
@@ -449,8 +455,10 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `external_hostname` = `ha.gawel.be`). Modifiable via `ha_manage_app(options=…)` en renvoyant
   **toute** la liste `additional_hosts`, puis redémarrage (le connecteur coupe ~1 min, normal).
 
-## État au 21 décembre 2026 (v1.23.0 déployée au moins, v1.24.0 et v1.25.0 en attente)
-- ⏳ v1.25.0 : donjons et raids par perso (voir *Serveur*, Statistiques), demandé par Gaël le 21/12. Test
+## État au 21 décembre 2026 (v1.23.0 déployée au moins ; v1.24.0 et v1.25.0 mergées, déploiement à vérifier ; v1.26.0 en attente)
+- ⏳ v1.26.0 : records de la guilde (voir *Serveur*, Records), demandé par Gaël le 21/12. Test `test_records_de_la_guilde`,
+  rejouée sur les statistiques réelles (rendu à 1280 et 390 px). Au déploiement : `/stats#records` et la fiche de Lendive Forever.
+- ⏳ v1.25.0 (mergée le 21/12, PR #65 ; pas de connecteur HA dans la session : mise à jour automatique) : donjons et raids par perso (voir *Serveur*, Statistiques), demandé par Gaël le 21/12. Test
   `test_donjons_et_raids_lus_par_l_api`, rejouée sur les statistiques réelles des 57 profils publiés (rendu à 1280 et 390 px).
   Au déploiement : la 1ʳᵉ collecte remplit `statistiques` ; vérifier `/stats#donjons` et une fiche.
 - ⏳ v1.24.0 : boss d'un loot modifiable et appris (voir *Serveur*, Raids), choisi avec Gaël le 14/12 parmi édition / tables
@@ -715,6 +723,5 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
 12. Idées en attente : maquette
     artefact pour présenter le projet à la guilde ; page « Toute l'activité » (fil complet) ; autres statistiques de l'API (victimes, quêtes,
     donjons/boss, `experience` pour un niveau décimal) ; métiers : alerte quand une recette rare
-    arrive dans la guilde ; annonce Discord du 1ᵉʳ au classement des morts ; records de la guilde à partir de la table
-    `statistiques` (quêtes, créatures, BG gagnés, potions…) ; or des persos : seulement par l'addon (`GetMoney()`, persos
+    arrive dans la guilde ; annonce Discord du 1ᵉʳ au classement des morts ou d'un nouveau record ; or des persos : seulement par l'addon (`GetMoney()`, persos
     du joueur), pas dans l'API.

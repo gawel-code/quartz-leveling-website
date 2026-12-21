@@ -1234,6 +1234,46 @@ def classement_donjons(con):
     return res, sorted(boss.values(), key=lambda b: (-b["persos"], -b["total"], b["instance"]))
 
 
+# Records de la guilde (v1.26.0) : statistiques de la table statistiques, par groupe. Seuls les compteurs : pas les
+# stats dont la valeur est un id (« Continent où… », « Type de créature le plus tué », « Bandage le plus utilisé »…).
+RECORDS = [
+    ("Aventure", [(98, "Quêtes achevées"), (107, "Créatures tuées"), (1487, "Coups fatals"), (108, "Bestioles tuées"),
+                  (94, "Quêtes abandonnées")]),
+    ("Joueur contre joueur", [(588, "Victoires honorables"), (840, "Champs de bataille gagnés"), (839, "Champs de bataille joués"),
+                              (319, "Duels gagnés"), (320, "Duels perdus")]),
+    ("Butin et collection", [(342, "Objets épiques obtenus"), (339, "Montures"), (377, "Réputations exaltées"),
+                             (931, "Factions rencontrées"), (181, "Objets désenchantés"), (1456, "Prises de pêche")]),
+    ("Consommables", [(345, "Potions de soins"), (922, "Potions de mana"), (923, "Élixirs"), (811, "Flacons"),
+                      (344, "Bandages"), (347, "Denrées mangées"), (346, "Boissons bues"), (812, "Pierres de soins")]),
+    ("Voyages", [(349, "Trajets aériens"), (353, "Pierre de foyer"), (350, "Portails de mage"), (2277, "Invocations acceptées")]),
+    ("Pour rire", [(64222, "Campements"), (1042, "Câlins"), (1066, "MDR"), (1045, "Acclamations"), (1065, "Signes de la main")]),
+]
+PODIUM = 3
+
+
+def records_guilde(con):
+    """[{groupe, records: [{stat, libelle, total, podium: [{nom, classe, n}]}]}] hors exclus ; un record sans
+    valeur positive est omis, un groupe vide aussi. Égalité : ordre alphabétique."""
+    par_stat = {}
+    for r in con.execute("""SELECT s.stat, s.nom, s.quantite, p.classe FROM statistiques s JOIN personnages p ON p.nom = s.nom
+                            WHERE s.quantite > 0 AND s.nom NOT IN (SELECT nom FROM inactifs)
+                            ORDER BY s.quantite DESC, s.nom"""):
+        par_stat.setdefault(r["stat"], []).append({"nom": r["nom"], "classe": r["classe"], "n": r["quantite"]})
+    res = []
+    for groupe, stats in RECORDS:
+        records = [{"stat": stat, "libelle": libelle, "total": sum(l["n"] for l in par_stat[stat]),
+                    "podium": par_stat[stat][:PODIUM]} for stat, libelle in stats if stat in par_stat]
+        if records:
+            res.append({"groupe": groupe, "records": records})
+    return res
+
+
+def records_de(con, nom):
+    """Records détenus par un perso : [(libellé, valeur)] où il est 1ᵉʳ (seul ou à égalité)."""
+    return [(r["libelle"], r["podium"][0]["n"]) for g in records_guilde(con) for r in g["records"]
+            if any(p["nom"] == nom and p["n"] == r["podium"][0]["n"] for p in r["podium"])]
+
+
 # ---------- Récapitulatif ----------
 def gains(con, heures):
     limite = (datetime.datetime.now() - datetime.timedelta(hours=heures)).isoformat(timespec="seconds")
@@ -1354,7 +1394,7 @@ def fiche(con, nom):
     place_donjons = next((i for i, l in enumerate(cl_donjons, 1) if l["nom"] == nom), None)
     return {"morts": morts, "place_morts": place_morts, "nb_morts": len(cl_morts),
             "donjons": cl_donjons[place_donjons - 1] if place_donjons else None,
-            "place_donjons": place_donjons, "nb_donjons": len(cl_donjons),
+            "place_donjons": place_donjons, "nb_donjons": len(cl_donjons), "records": records_de(con, nom),
             "perso": dict(perso), "paliers": paliers, "historique": historique, "courbe": courbe(con, [nom]), "place": classement.index(nom) + 1,
             "membres": len(classement), "rythme": rythme, "gain24": gains(con, 24).get(nom, 0),
             "joueur": proprietaires(con, [nom]).get(nom),
@@ -1942,6 +1982,18 @@ a{color:var(--cristal);text-decoration:none}
 .num{font-variant-numeric:tabular-nums}
 small.bg{color:var(--doux);font-weight:500;white-space:nowrap}
 table.boss-guilde,.bloc table.boss-guilde{min-width:0}table.boss-guilde td small{display:block;color:var(--doux)}
+.groupe-records{margin:1rem 0 .5rem;font-size:.95rem;color:var(--doux);font-weight:600}
+.records{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.record{padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.record .rec-titre{color:var(--doux)}
+.record .r-valeur{font:700 1.5rem var(--f-titre);color:var(--or)}
+.record .r-nom{font-weight:600;overflow-wrap:anywhere}
+.record .r-suite{margin:.3rem 0 0;padding-left:1.4rem;font-size:.85rem;color:var(--doux)}
+.record .r-suite a{color:var(--texte)}
+.record .r-total{color:var(--pale);margin-top:.3rem}
+@media (max-width:640px){.records{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.record{padding:10px 11px}.record .r-valeur{font-size:1.2rem}.record .r-suite{padding-left:1.1rem;font-size:.78rem}}
+.records-perso{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 18px}
 .chiffres-donjons{display:flex;flex-wrap:wrap;gap:.6rem 1.6rem;margin:.2rem 0 .8rem}
 .chiffres-donjons .chiffre{display:flex;flex-direction:column}
 .chiffres-donjons .chiffre b{font-size:1.4rem}
@@ -2524,6 +2576,18 @@ STATS = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Statistiques — {{ guilde }}</title>""" + STYLE + """</head><body><div class="page">
 """ + ENTETE + """
+{% if records %}<section class="sec" id="records">
+<h2>Records de la guilde <small>les 3 premiers de chaque statistique · statistiques Blizzard</small></h2>
+{% for g in records %}<h3 class="groupe-records">{{ g.groupe }}</h3>
+<div class="records">{% for r in g.records %}{% set p1 = r.podium[0] %}
+<div class="carte record"><small class="rec-titre">{{ r.libelle }}</small>
+<b class="r-valeur num">{{ "{:,}".format(p1.n).replace(",", " ") }}</b>
+<a class="lien-perso r-nom" href="perso/{{ p1.nom|urlencode }}" style="color:{{ couleur(p1.classe) }}">{{ p1.nom }}</a>
+{% if r.podium|length > 1 %}<ol class="r-suite" start="2">{% for p in r.podium[1:] %}<li><a class="lien-perso" href="perso/{{ p.nom|urlencode }}">{{ p.nom }}</a> <span class="num">{{ "{:,}".format(p.n).replace(",", " ") }}</span></li>{% endfor %}</ol>{% endif %}
+<small class="r-total">Guilde : <span class="num">{{ "{:,}".format(r.total).replace(",", " ") }}</span></small></div>
+{% endfor %}</div>{% endfor %}
+</section>{% endif %}
+
 {% if morts %}<section class="sec" id="morts">
 {% set bg_guilde = morts|sum(attribute="bg") %}
 <h2>Classement des morts <small>{{ morts|sum(attribute="hors_bg") }} morts dans la guilde{% if bg_guilde %} (+{{ bg_guilde }} en champs de bataille, hors classement){% endif %} · statistiques Blizzard</small></h2>
@@ -2568,7 +2632,7 @@ STATS = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 {% endfor %}</div>
 </section>{% endif %}
 
-{% if not morts and not donjons and not top %}<p class="vide-etat">Pas encore de statistiques : elles arrivent avec la collecte par l'API Blizzard et les envois de l'addon.</p>{% endif %}
+{% if not morts and not donjons and not records and not top %}<p class="vide-etat">Pas encore de statistiques : elles arrivent avec la collecte par l'API Blizzard et les envois de l'addon.</p>{% endif %}
 """ + PIED + """</div></body></html>"""
 
 METIERS_PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
@@ -2665,6 +2729,11 @@ FICHE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 {% if morts.detail %}<div class="table-wrap"><table><thead><tr><th>Statistique</th><th>Nombre</th></tr></thead><tbody>
 {% for l, n in morts.detail %}<tr><td>{{ l }}</td><td class="num">{{ n }}</td></tr>{% endfor %}
 </tbody></table></div>{% else %}<span class="vide">{{ "Aucune mort, bravo !" if morts.total == 0 else "Pas de détail par catégorie." }}</span>{% endif %}
+</section>{% endif %}
+
+{% if records %}<section class="carte bloc" id="records">
+<div class="bloc-tete"><h2>Records de la guilde <small>{{ records|length }} record{{ "s" if records|length > 1 }} détenu{{ "s" if records|length > 1 }} · <a href="stats#records">tous les records</a></small></h2></div>
+<ul class="records-perso">{% for l, n in records %}<li>🏅 {{ l }} <b class="num">{{ "{:,}".format(n).replace(",", " ") }}</b></li>{% endfor %}</ul>
 </section>{% endif %}
 
 {% if donjons %}<section class="carte bloc" id="donjons">
@@ -3077,8 +3146,9 @@ def route_stats():
     with db() as con:
         categories_morts, morts = classement_morts(con)
         donjons, boss = classement_donjons(con)
+        records = records_guilde(con)
         top = contributeurs(con, 3)
-    return render_template_string(STATS, guilde=NOM_GUILDE, titre="Statistiques", morts=morts, donjons=donjons, boss=boss,
+    return render_template_string(STATS, guilde=NOM_GUILDE, titre="Statistiques", morts=morts, donjons=donjons, boss=boss, records=records,
                                   categories_morts=categories_morts, top=top, couleur=lambda c: couleur(c, "#e6eefb"))
 
 
