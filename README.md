@@ -5,7 +5,7 @@ Site public de progression de la guilde **Quartz Forever** (Horde, serveur PvE) 
 classement des membres, tableau d'honneur des paliers, classement des morts, donjons et raids, records de la guilde, fil d'activité, annonces Discord
 et, pour les membres connectés, les métiers et recettes connues de la guilde.
 
-**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.26.0
+**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.27.0
 
 ## Fonctionnement
 
@@ -159,6 +159,7 @@ Flask + SQLite, servi par gunicorn (1 worker) sur le port 8080.
 | `GET /membres` | public | classement des personnages (filtre par classe, rang, @joueur), lien vers chaque fiche |
 | `GET /progression` | public | courbe de la guilde, tableau d'honneur (Panthéon du 60, top 3 par palier), dernières montées de niveau |
 | `GET /stats` | public | records de la guilde, classement des morts, donjons et raids (entrées, boss de fin vaincus), boss de la guilde, meilleurs contributeurs |
+| `GET /stats/<id>` | public | classement complet d'un record (id de statistique Blizzard de `RECORDS`, sinon 404) |
 | `GET /icone/boss/<id>.jpg` | public | portrait d'un boss des raids connus (téléchargé une fois chez Warcraft Logs ; 404 si indisponible) |
 | `GET /perso/<nom>` | public | fiche d'un personnage (404 si inconnu ou exclu) ; bloc « Métiers » pour les membres connectés |
 | `GET /metiers` | session Discord | recettes connues dans la guilde, par métier (sinon redirection vers la connexion Discord ; 404 si la connexion Discord est désactivée) |
@@ -266,7 +267,9 @@ statistique d'or** (vérifié le 21/12 sur 57 profils).
 voyages, pour rire) avec le podium des 3 premiers (égalité : ordre alphabétique) et le total de la guilde ; les
 statistiques dont la valeur est un identifiant (« Continent où… », « Bandage le plus utilisé ») sont écartées, un
 record sans valeur est masqué, les persos exclus ne comptent pas. La fiche liste les records détenus (1ᵉʳ, seul ou
-à égalité).
+à égalité). Depuis la v1.27.0, le nom d'un record (sur la page Statistiques comme sur la fiche) ouvre son
+**classement complet** (`/stats/<id>`) : tous les persos ayant une valeur, place partagée en cas d'égalité, part de la
+guilde au survol de la barre (barre masquée sur téléphone) et les autres records du même groupe en raccourcis.
 
 **Spécialisations** (v1.15.0) : la collecte lit aussi `/profile/wow/character/{slug}/specializations`
 (une requête de plus par membre au profil publié). Comme sur Classic, l'API donne les arbres de talents
@@ -322,6 +325,7 @@ pytest -q
 
 | Version | Changements |
 |---|---|
+| 1.27.0 | Classement complet de chaque record (`/stats/<id>`), ouvert depuis le nom du record sur `/stats` et sur la fiche |
 | 1.26.0 | Records de la guilde sur `/stats` (33 statistiques en six groupes, podium de 3, total de la guilde) et records détenus sur la fiche |
 | 1.25.0 | Statistiques : classement des donjons et raids (entrées en donjon à 5, raids à 10, 20 et 40, boss de fin vaincus) et boss de fin de la guilde sur `/stats`, bloc « Donjons et raids » sur la fiche ; toutes les statistiques du profil Blizzard gardées (table `statistiques`, vidée par la remise à zéro, dans `/export.json`) |
 | 1.24.0 | Raids : boss d'un loot modifiable sur la page du raid ; la correction est retenue (objet → boss) et appliquée aux imports RCLootCouncil suivants |

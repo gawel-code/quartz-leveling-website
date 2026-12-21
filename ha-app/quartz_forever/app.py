@@ -1268,9 +1268,24 @@ def records_guilde(con):
     return res
 
 
+def classement_record(con, stat):
+    """Classement complet d'une statistique de RECORDS (v1.27.0) : {stat, groupe, libelle, total, lignes: [{place, nom,
+    classe, n}]} hors exclus, valeurs > 0, place partagée en cas d'égalité (1, 1, 3) ; None si la stat n'est pas un record."""
+    groupe, libelle = next(((g, l) for g, stats in RECORDS for sid, l in stats if sid == stat), (None, None))
+    if groupe is None:
+        return None
+    lignes = []
+    for r in con.execute("""SELECT s.nom, s.quantite, p.classe FROM statistiques s JOIN personnages p ON p.nom = s.nom
+                            WHERE s.stat = ? AND s.quantite > 0 AND s.nom NOT IN (SELECT nom FROM inactifs)
+                            ORDER BY s.quantite DESC, s.nom""", (stat,)):
+        place = lignes[-1]["place"] if lignes and lignes[-1]["n"] == r["quantite"] else len(lignes) + 1
+        lignes.append({"place": place, "nom": r["nom"], "classe": r["classe"], "n": r["quantite"]})
+    return {"stat": stat, "groupe": groupe, "libelle": libelle, "lignes": lignes, "total": sum(l["n"] for l in lignes)}
+
+
 def records_de(con, nom):
-    """Records détenus par un perso : [(libellé, valeur)] où il est 1ᵉʳ (seul ou à égalité)."""
-    return [(r["libelle"], r["podium"][0]["n"]) for g in records_guilde(con) for r in g["records"]
+    """Records détenus par un perso : [(stat, libellé, valeur)] où il est 1ᵉʳ (seul ou à égalité)."""
+    return [(r["stat"], r["libelle"], r["podium"][0]["n"]) for g in records_guilde(con) for r in g["records"]
             if any(p["nom"] == nom and p["n"] == r["podium"][0]["n"] for p in r["podium"])]
 
 
@@ -1985,7 +2000,13 @@ table.boss-guilde,.bloc table.boss-guilde{min-width:0}table.boss-guilde td small
 .groupe-records{margin:1rem 0 .5rem;font-size:.95rem;color:var(--doux);font-weight:600}
 .records{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
 .record{padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
-.record .rec-titre{color:var(--doux)}
+.record .rec-titre{color:var(--doux);font-size:.85rem}.record a.rec-titre:hover{color:var(--cristal);text-decoration:underline}
+.records-perso a{color:inherit}.records-perso a:hover{text-decoration:underline}
+.liste-records{display:flex;flex-wrap:wrap;gap:6px;margin:.4rem 0 1rem}
+.liste-records a{padding:4px 10px;border:1px solid var(--trait);border-radius:999px;font-size:.82rem;color:var(--doux)}
+.liste-records a[aria-current]{color:var(--texte);border-color:var(--cristal)}
+table.classement-record{min-width:0}table.classement-record .barre{min-width:60px}
+@media (max-width:640px){table.classement-record th:last-child,table.classement-record td:last-child{display:none}}
 .record .r-valeur{font:700 1.5rem var(--f-titre);color:var(--or)}
 .record .r-nom{font-weight:600;overflow-wrap:anywhere}
 .record .r-suite{margin:.3rem 0 0;padding-left:1.4rem;font-size:.85rem;color:var(--doux)}
@@ -2577,10 +2598,10 @@ STATS = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <title>Statistiques — {{ guilde }}</title>""" + STYLE + """</head><body><div class="page">
 """ + ENTETE + """
 {% if records %}<section class="sec" id="records">
-<h2>Records de la guilde <small>les 3 premiers de chaque statistique · statistiques Blizzard</small></h2>
+<h2>Records de la guilde <small>les 3 premiers de chaque statistique, classement complet en cliquant sur son nom · statistiques Blizzard</small></h2>
 {% for g in records %}<h3 class="groupe-records">{{ g.groupe }}</h3>
 <div class="records">{% for r in g.records %}{% set p1 = r.podium[0] %}
-<div class="carte record"><small class="rec-titre">{{ r.libelle }}</small>
+<div class="carte record"><a class="rec-titre" href="stats/{{ r.stat }}" title="Classement complet">{{ r.libelle }}</a>
 <b class="r-valeur num">{{ "{:,}".format(p1.n).replace(",", " ") }}</b>
 <a class="lien-perso r-nom" href="perso/{{ p1.nom|urlencode }}" style="color:{{ couleur(p1.classe) }}">{{ p1.nom }}</a>
 {% if r.podium|length > 1 %}<ol class="r-suite" start="2">{% for p in r.podium[1:] %}<li><a class="lien-perso" href="perso/{{ p.nom|urlencode }}">{{ p.nom }}</a> <span class="num">{{ "{:,}".format(p.n).replace(",", " ") }}</span></li>{% endfor %}</ol>{% endif %}
@@ -2633,6 +2654,25 @@ STATS = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 </section>{% endif %}
 
 {% if not morts and not donjons and not records and not top %}<p class="vide-etat">Pas encore de statistiques : elles arrivent avec la collecte par l'API Blizzard et les envois de l'addon.</p>{% endif %}
+""" + PIED + """</div></body></html>"""
+
+RECORD_PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<base href="../"><title>{{ titre }} — {{ guilde }}</title>""" + STYLE + """</head><body><div class="page">
+""" + ENTETE + """
+<nav class="liste-records" aria-label="Records : {{ r.groupe }}">{% for sid, libelle in autres %}<a href="stats/{{ sid }}"{% if sid == r.stat %} aria-current="page"{% endif %}>{{ libelle }}</a>{% endfor %}</nav>
+<section class="sec" id="classement-record">
+<h2>{{ r.groupe }} <small>{{ r.lignes|length }} perso{{ "s" if r.lignes|length > 1 }} · guilde : <span class="num">{{ nombre(r.total) }}</span> · statistiques Blizzard</small></h2>
+{% if r.lignes %}{% set haut = r.lignes[0].n %}
+<div class="carte table-wrap"><table class="classement-record"><thead><tr><th>#</th><th>Personnage</th><th>Nombre</th><th>Part</th></tr></thead><tbody>
+{% for l in r.lignes %}<tr><td class="rang num">{{ "🏅" if l.place == 1 else l.place }}</td>
+<td class="nom" style="color:{{ couleur(l.classe) }}"><span class="dot" style="background:{{ couleur(l.classe) }}"></span><a class="lien-perso" href="perso/{{ l.nom|urlencode }}">{{ l.nom }}</a></td>
+<td><b class="num">{{ nombre(l.n) }}</b></td>
+<td><div class="barre" title="{{ (l.n / r.total * 100)|round(1) }} % de la guilde"><i style="width:{{ (l.n / haut * 100)|round|int }}%"></i></div></td></tr>
+{% endfor %}</tbody></table></div>
+{% else %}<p class="vide-etat">Personne n'a encore de valeur pour cette statistique.</p>{% endif %}
+<small>Lu sur le profil Blizzard de chaque perso ; les persos exclus (mules, banques) ne comptent pas.</small>
+</section>
 """ + PIED + """</div></body></html>"""
 
 METIERS_PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
@@ -2733,7 +2773,7 @@ FICHE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 
 {% if records %}<section class="carte bloc" id="records">
 <div class="bloc-tete"><h2>Records de la guilde <small>{{ records|length }} record{{ "s" if records|length > 1 }} détenu{{ "s" if records|length > 1 }} · <a href="stats#records">tous les records</a></small></h2></div>
-<ul class="records-perso">{% for l, n in records %}<li>🏅 {{ l }} <b class="num">{{ "{:,}".format(n).replace(",", " ") }}</b></li>{% endfor %}</ul>
+<ul class="records-perso">{% for st, l, n in records %}<li>🏅 <a href="stats/{{ st }}">{{ l }}</a> <b class="num">{{ "{:,}".format(n).replace(",", " ") }}</b></li>{% endfor %}</ul>
 </section>{% endif %}
 
 {% if donjons %}<section class="carte bloc" id="donjons">
@@ -2997,8 +3037,8 @@ NAVIGATION = [("accueil", "./", "Accueil"), ("raids", "raids", "Raids"), ("membr
               ("progression", "progression", "Progression"), ("metiers", "metiers", "Métiers"),
               ("stats", "stats", "Statistiques")]
 ONGLET_DE = {"index": "accueil", "route_membres": "membres", "route_perso": "membres", "route_progression": "progression",
-             "route_stats": "stats", "route_metiers": "metiers", "route_raids": "raids", "route_raid": "raids"}
-ARIANE = {"route_perso": [("membres", "Membres")], "route_raid": [("raids", "Raids")]}
+             "route_stats": "stats", "route_record": "stats", "route_metiers": "metiers", "route_raids": "raids", "route_raid": "raids"}
+ARIANE = {"route_perso": [("membres", "Membres")], "route_raid": [("raids", "Raids")], "route_record": [("stats", "Statistiques")]}
 
 
 def est_admin():
@@ -3150,6 +3190,17 @@ def route_stats():
         top = contributeurs(con, 3)
     return render_template_string(STATS, guilde=NOM_GUILDE, titre="Statistiques", morts=morts, donjons=donjons, boss=boss, records=records,
                                   categories_morts=categories_morts, top=top, couleur=lambda c: couleur(c, "#e6eefb"))
+
+
+@app.route("/stats/<int:stat>")
+def route_record(stat):
+    with db() as con:
+        r = classement_record(con, stat)
+    if r is None:
+        abort(404)
+    autres = next(stats for g, stats in RECORDS if g == r["groupe"])
+    return render_template_string(RECORD_PAGE, guilde=NOM_GUILDE, titre=r["libelle"], r=r, autres=autres,
+                                  nombre=lambda n: f"{n:,}".replace(",", "\u202f"), couleur=lambda c: couleur(c, "#e6eefb"))
 
 
 @app.route("/perso/<path:nom>")
