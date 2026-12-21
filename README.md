@@ -2,10 +2,10 @@
 
 Site public de progression de la guilde **Quartz Forever** (Horde, serveur PvE) sur
 **World of Warcraft: Forever** (lancement le 5 novembre 2026, niveau max 60) :
-classement des membres, tableau d'honneur des paliers, classement des morts, fil d'activité, annonces Discord
+classement des membres, tableau d'honneur des paliers, classement des morts, donjons et raids, fil d'activité, annonces Discord
 et, pour les membres connectés, les métiers et recettes connues de la guilde.
 
-**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.24.0
+**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.25.0
 
 ## Fonctionnement
 
@@ -158,7 +158,7 @@ Flask + SQLite, servi par gunicorn (1 worker) sur le port 8080.
 | `GET /` | public | accueil : bannière, progression en raid, chiffres clés, fil d'activité (montées de niveau, premières victoires sur un boss, raids ; loots pour les membres connectés), raccourcis vers les autres pages |
 | `GET /membres` | public | classement des personnages (filtre par classe, rang, @joueur), lien vers chaque fiche |
 | `GET /progression` | public | courbe de la guilde, tableau d'honneur (Panthéon du 60, top 3 par palier), dernières montées de niveau |
-| `GET /stats` | public | classement des morts, meilleurs contributeurs |
+| `GET /stats` | public | classement des morts, donjons et raids (entrées, boss de fin vaincus), boss de la guilde, meilleurs contributeurs |
 | `GET /icone/boss/<id>.jpg` | public | portrait d'un boss des raids connus (téléchargé une fois chez Warcraft Logs ; 404 si indisponible) |
 | `GET /perso/<nom>` | public | fiche d'un personnage (404 si inconnu ou exclu) ; bloc « Métiers » pour les membres connectés |
 | `GET /metiers` | session Discord | recettes connues dans la guilde, par métier (sinon redirection vers la connexion Discord ; 404 si la connexion Discord est désactivée) |
@@ -181,13 +181,13 @@ Si l'option `token` est vide, les routes protégées sont fermées.
 
 Tables SQLite (`/config/guilde.db`, soit `/app_configs/ee5b467c_quartz_forever/` côté HA) : `personnages` (état courant), `historique` (une ligne
 par niveau atteint, avec sa date), `exploits` (paliers de 10, rang par date réelle),
-`envois` (journal des envois), `morts` (statistiques de morts de l'API, v1.14.0), `metiers` / `recettes_connues` (photo quotidienne de l'API, v1.16.0),
+`envois` (journal des envois), `morts` (statistiques de morts de l'API, v1.14.0), `statistiques` (toutes les autres statistiques du profil, v1.25.0), `metiers` / `recettes_connues` (photo quotidienne de l'API, v1.16.0),
 `recettes` (fiches de recettes en français : objet, qualité, composants, icône ; cache jamais vidé, fiches relues à chaque lecture quotidienne des métiers depuis la v1.19.3), `reglages`
 (date de la dernière lecture des métiers), `icones_officielles` (icônes de spé et de classe, v1.17.0, gardées), `proprietaires` (perso → pseudo, source), `inactifs` (persos exclus :
 mules, banques), `raids` / `raid_boss` / `raid_participants` / `loots` (v1.19.0), `objets` (fiches d'objets en cache),
 `boss_connus` (instance d'un boss inconnu du site, retenue quand un officier la choisit), `comptes` (Discord ↔ pseudo, BattleTag lu sur Discord ou saisi ; clé créée sur le site, sinon
 celle de `cles.txt`, qu'elle remplace). Dates ISO à la seconde. `/reinitialiser` vide la
-progression, les envois, les morts, les métiers, les associations et les exclusions de personnages, mais pas les comptes (pseudos, clés,
+progression, les envois, les morts, les statistiques, les métiers, les associations et les exclusions de personnages, mais pas les comptes (pseudos, clés,
 BattleTags), les noms des rangs, le cache des recettes, les raids ni les sessions. Les sessions sont signées par `secret.key`
 (créée au premier démarrage, à côté de la base) ; les icônes des recettes sont dans `icones/`, à côté de la base.
 
@@ -252,6 +252,15 @@ affiché et le tri sont hors champs de bataille, suivis de « (+N BG) » ; la co
 bataille » reste. « Morts causées par Vanndar Foudrepique » (déjà comptées dans Alterac) n'entre pas
 dans les sommes.
 
+**Donjons et raids** (v1.25.0) : la même réponse `/achievements/statistics` est gardée en entier (sauf les morts)
+dans la table `statistiques` (catégorie = chemin, « Donjons et raids/Boss »), sans requête de plus. La page
+Statistiques classe les persos par **instances** = entrées en donjon à 5 + raids à 10 (« Nombre d'entrées… »)
++ raids à 20 et à 40 (« … tentés »), avec les **boss de fin vaincus** (sous-catégorie « Boss » : « Morts de
+&lt;boss&gt; (&lt;instance&gt;) », ce sont bien les victoires du perso), et un tableau des boss de la guilde
+(victoires, nombre de persos, record). La fiche donne les chiffres, la place et les victoires par boss.
+Blizzard compte des entrées, pas des instances terminées ; rien n'est daté. L'API ne donne **aucune
+statistique d'or** (vérifié le 21/12 sur 57 profils).
+
 **Spécialisations** (v1.15.0) : la collecte lit aussi `/profile/wow/character/{slug}/specializations`
 (une requête de plus par membre au profil publié). Comme sur Classic, l'API donne les arbres de talents
 du groupe actif avec le rang de chaque talent : la spé retenue est l'arbre le plus fourni (égalité : le
@@ -306,6 +315,7 @@ pytest -q
 
 | Version | Changements |
 |---|---|
+| 1.25.0 | Statistiques : classement des donjons et raids (entrées en donjon à 5, raids à 10, 20 et 40, boss de fin vaincus) et boss de fin de la guilde sur `/stats`, bloc « Donjons et raids » sur la fiche ; toutes les statistiques du profil Blizzard gardées (table `statistiques`, vidée par la remise à zéro, dans `/export.json`) |
 | 1.24.0 | Raids : boss d'un loot modifiable sur la page du raid ; la correction est retenue (objet → boss) et appliquée aux imports RCLootCouncil suivants |
 | 1.23.0 | Raids : import des loots épiques depuis un export JSON de RCLootCouncil collé sur la page du raid (instance et jour vérifiés, boss rapprochés, sans doublon) ; réponses Mainspec, Petite amélioration et Banque |
 | 1.22.0 | Navigation : barre commune à toutes les pages (Accueil, Raids, Membres, Progression, Métiers avec cadenas si déconnecté, Statistiques) et menu du compte (Mon compte, Envoyer mes données, Administration, Déconnexion) ; bannière sur l'accueil seulement, barre compacte et fil d'Ariane ailleurs ; l'ancienne page unique est découpée en Accueil, Membres, Progression et Statistiques ; fil d'activité mélangé sur l'accueil ; admin en onglets ; mise en page mobile (onglets défilants, menu du compte, fil sur deux lignes) |

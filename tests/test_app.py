@@ -1078,6 +1078,67 @@ def test_morts_en_champs_de_bataille_hors_classement(blizzard, monkeypatch):
     assert "8 au total (+12 en champs de bataille)" in fiche and "2ᵉ sur 2" in fiche and "Vanndar" in fiche
 
 
+# ---------- Donjons et raids (v1.25.0) ----------
+def stats_donjons(donjons, raids10, *boss, morts=0):
+    """Réponse /achievements/statistics (forme vue le 21/12) : catégorie 14807 « Donjons et raids » + morts."""
+    d = stats_morts(morts)
+    d["categories"].append({"id": 14807, "name": "Donjons et raids", "statistics": [
+        {"id": 932, "name": "Nombre d’entrées dans des donjons à 5", "quantity": float(donjons)},
+        {"id": 933, "name": "Nombre d’entrées dans des raids à 10", "quantity": float(raids10)}],
+        "sub_categories": [{"id": 14821, "name": "Boss", "statistics": [
+            {"id": i, "name": n, "quantity": float(q)} for i, n, q in boss]}]})
+    return d
+
+
+ARUGAL = (1092, "Morts de l’archimage Arugal (donjon d’Ombrecroc)")
+VANCLEEF = (63570, "Morts d’Edwin VanCleef (Mortemines)")
+THERADRAS = (6143, "Morts de la princesse Theradras (Maraudon)")
+
+
+def test_donjons_et_raids_lus_par_l_api(blizzard, monkeypatch):
+    """v1.25.0 : statistiques du profil hors morts → table statistiques ; classement des instances sur /stats
+    (entrées donjons + raids, boss de fin vaincus), boss de la guilde, bloc sur la fiche ; exclus ignorés,
+    compteurs qui ne baissent pas, vidé par la remise à zéro."""
+    c, etat = blizzard
+    g = c.application.view_functions["index"].__globals__
+    monkeypatch.setitem(g, "BNET_ROYAUME", "")
+    etat["roster"] = [membre_sans_royaume("Olich", "Ier", 21, classe=7), membre_sans_royaume("Cart", "Forsaken", 12),
+                      membre_sans_royaume("Gawel", "Zugzug", 7, race=2)]
+    etat["profils"] = {"Olich-Ier": (21, 0), "Cart-Forsaken": (12, 0), "Gawel-Zugzug": (7, 0)}
+    etat["morts"] = {"olich-ier": stats_donjons(54, 15, (*ARUGAL, 2), (*VANCLEEF, 1), (*THERADRAS, 0), morts=4),
+                     "cart-forsaken": stats_donjons(80, 0, (*ARUGAL, 3)),
+                     "gawel-zugzug": stats_morts(1)}
+    c.get("/collecter?token=tok")
+    lignes = {(m["nom"], m["stat"]): m for m in c.get("/export.json?token=tok").json["statistiques"]}
+    assert lignes[("Olich Ier", 932)]["categorie"] == "Donjons et raids"
+    assert lignes[("Olich Ier", 1092)]["categorie"] == "Donjons et raids/Boss"
+    assert lignes[("Olich Ier", 1)]["libelle"] == "Nombre de campements"  # toutes les stats, pour la suite
+    assert ("Olich Ier", 60) not in lignes  # les morts restent dans leur table
+    with g["db"]() as con:
+        cl, boss = g["classement_donjons"](con)
+    assert [(l["nom"], l["instances"], l["donjons"], l["raids10"], l["boss"]) for l in cl] == [
+        ("Cart Forsaken", 80, 80, 0, 3), ("Olich Ier", 69, 54, 15, 3)]  # Gawel : aucune donnée, absent
+    assert cl[1]["detail"] == [("Donjon d’Ombrecroc", "Archimage Arugal", 2), ("Mortemines", "Edwin VanCleef", 1)]
+    assert [(b["boss"], b["total"], b["persos"], b["record"]) for b in boss] == [
+        ("Archimage Arugal", 5, 2, ("Cart Forsaken", 3)), ("Edwin VanCleef", 1, 1, ("Olich Ier", 1))]
+    page = c.get("/stats").text
+    assert "149 instances lancées" in page and "Boss de fin d'instance" in page and "Princesse Theradras" not in page
+    assert "Raids à 40" not in page
+    fiche = c.get("/perso/Olich%20Ier").text
+    assert 'id="donjons"' in fiche and "2ᵉ sur 2" in fiche and "Edwin VanCleef" in fiche
+    assert 'id="donjons"' not in c.get("/perso/Gawel%20Zugzug").text
+    # Compteur qui ne baisse pas ; exclu hors classement ; remise à zéro
+    etat["morts"]["olich-ier"] = stats_donjons(10, 0)
+    c.get("/collecter?token=tok")
+    admin(c)
+    c.post("/admin", data={"action": "desactiver", "nom": "Cart Forsaken", "motif": "mule"})
+    with g["db"]() as con:
+        cl, boss = g["classement_donjons"](con)
+    assert [(l["nom"], l["donjons"]) for l in cl] == [("Olich Ier", 54)] and boss[0]["total"] == 2
+    c.post("/admin", data={"action": "reinitialiser"})
+    assert c.get("/export.json?token=tok").json["statistiques"] == []
+
+
 def test_pas_de_classement_des_morts_sans_donnees(client):
     envoyer(client, LUA1)
     assert "Classement des morts" not in client.get("/stats").text

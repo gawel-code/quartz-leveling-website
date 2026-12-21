@@ -175,6 +175,9 @@ def init_db():
         con.execute("""CREATE TABLE IF NOT EXISTS morts(
             nom TEXT, stat INTEGER, categorie TEXT, libelle TEXT, quantite INTEGER, maj TEXT,
             PRIMARY KEY(nom, stat))""")  # v1.14.0 : statistiques de morts de l'API Blizzard
+        con.execute("""CREATE TABLE IF NOT EXISTS statistiques(
+            nom TEXT, stat INTEGER, categorie TEXT, libelle TEXT, quantite INTEGER, maj TEXT,
+            PRIMARY KEY(nom, stat))""")  # v1.25.0 : les autres statistiques du profil (donjons, quêtes…)
         con.executescript("""
         CREATE TABLE IF NOT EXISTS metiers(
             nom TEXT, metier INTEGER, nom_api TEXT, type TEXT, competence INTEGER, maximum INTEGER, maj TEXT,
@@ -663,14 +666,16 @@ BNET_PARALLELE = 8  # requêtes simultanées (quota Blizzard : 100 par seconde)
 
 
 def lire_profil(chemin_profil):
-    """(profil, {"morts", "spe"} ou None) d'un membre ; un profil non publié (404) n'a pas de
+    """(profil, {"morts", "stats", "spe"} ou None) d'un membre ; un profil non publié (404) n'a pas de
     statistiques ni de spé : elles ne sont pas demandées."""
     profil = bnet_get(chemin_profil, "profile") or {}
     if not profil:
         return {}, None
     stats = bnet_get(chemin_profil + "/achievements/statistics", "profile")
     spes = bnet_get(chemin_profil + "/specializations", "profile")
-    return profil, {"morts": analyser_morts(stats) if stats else None, "spe": analyser_spe(spes) if spes else None}
+    return profil, {"morts": analyser_morts(stats) if stats else None,
+                    "stats": analyser_statistiques(stats) if stats else None,
+                    "spe": analyser_spe(spes) if spes else None}
 
 
 def lire_api_blizzard():
@@ -743,6 +748,7 @@ def collecter():
         source = "fichier" if persos else None
     mises_a_jour = integrer(persos, "serveur", dates, rangs) if persos else 0
     enregistrer_morts({n: d["morts"] for n, d in details.items() if d.get("morts") is not None})
+    enregistrer_statistiques({n: d["stats"] for n, d in details.items() if d.get("stats")})
     enregistrer_spes({n: d["spe"] for n, d in details.items() if d.get("spe")})
     return mises_a_jour, source
 
@@ -1150,6 +1156,84 @@ def classement_morts(con):
     return (categories + ["Autres"] if res else []), res
 
 
+# ---------- Statistiques du profil, donjons et raids (v1.25.0) ----------
+# Toutes les statistiques de /achievements/statistics sauf les morts (table morts) : catégorie = chemin
+# « Donjons et raids/Boss ». Vu le 21/12 sur 57 profils : pas de statistique d'or dans l'API.
+STAT_DONJONS = {932: "donjons", 933: "raids10", 934: "raids20", 64184: "raids40"}  # « Nombre d'entrées… », « … tentés »
+CAT_BOSS = "Donjons et raids/Boss"  # sous-catégorie 14821 : « Morts de <boss> (<instance>) » = boss tués par le perso
+BOSS_STAT = re.compile(r"^Morts (?:de la |de l[’']|du |des |d[’']|de )(.+?) \((.+)\)$")
+
+
+def analyser_statistiques(stats):
+    """Statistiques d'un profil hors catégorie « Morts » → [(id, chemin de catégorie, libellé, nombre)]."""
+    res = []
+
+    def parcourir(cat, chemin):
+        chemin = f"{chemin}/{cat.get('name', '')}" if chemin else cat.get("name", "")
+        res.extend((s["id"], chemin, s["name"], int(s.get("quantity") or 0)) for s in cat.get("statistics", []))
+        for sous in cat.get("sub_categories", []):
+            parcourir(sous, chemin)
+    for cat in stats.get("categories", []):
+        if cat.get("id") != STAT_MORTS:
+            parcourir(cat, "")
+    return res
+
+
+def enregistrer_statistiques(stats):
+    """{nom: analyser_statistiques()} → table statistiques ; comme les morts, un compteur ne baisse jamais."""
+    if not stats:
+        return
+    with db() as con:
+        for nom, lignes in stats.items():
+            for stat, categorie, libelle, quantite in lignes:
+                con.execute("""INSERT INTO statistiques(nom, stat, categorie, libelle, quantite, maj) VALUES(?,?,?,?,?,?)
+                    ON CONFLICT(nom, stat) DO UPDATE SET categorie=excluded.categorie, libelle=excluded.libelle,
+                    quantite=MAX(quantite, excluded.quantite), maj=excluded.maj""",
+                            (nom, stat, categorie, libelle, quantite, maintenant()))
+
+
+def majuscule(texte):
+    return texte[:1].upper() + texte[1:]
+
+
+def boss_de_stat(libelle):
+    """« Morts de l’archimage Arugal (donjon d’Ombrecroc) » → ("Archimage Arugal", "Donjon d’Ombrecroc")."""
+    m = BOSS_STAT.match(libelle)
+    return (majuscule(m[1]), majuscule(m[2])) if m else (libelle, "")
+
+
+def classement_donjons(con):
+    """(lignes, boss) hors exclus. Ligne : nom, classe, donjons / raids10 / raids20 / raids40 (entrées),
+    instances (= leur somme, sert au classement), boss (boss finaux tués), detail [(instance, boss, n)].
+    Boss : [{stat, boss, instance, total, persos, record (nom, n)}], du plus partagé au moins partagé."""
+    lignes, boss = {}, {}
+    for r in con.execute("""SELECT s.*, p.classe FROM statistiques s JOIN personnages p ON p.nom = s.nom
+                            WHERE s.nom NOT IN (SELECT nom FROM inactifs)
+                            AND (s.stat IN (932, 933, 934, 64184) OR s.categorie = ?) ORDER BY s.stat""", (CAT_BOSS,)):
+        l = lignes.setdefault(r["nom"], {"nom": r["nom"], "classe": r["classe"], "donjons": 0, "raids10": 0,
+                                         "raids20": 0, "raids40": 0, "boss": 0, "detail": []})
+        if r["stat"] in STAT_DONJONS and r["categorie"] != CAT_BOSS:
+            l[STAT_DONJONS[r["stat"]]] = r["quantite"]
+        elif r["quantite"] > 0:
+            nom_boss, instance = boss_de_stat(r["libelle"])
+            l["boss"] += r["quantite"]
+            l["detail"].append((instance, nom_boss, r["quantite"]))
+            b = boss.setdefault(r["stat"], {"stat": r["stat"], "boss": nom_boss, "instance": instance,
+                                            "total": 0, "persos": 0, "record": None})
+            b["total"] += r["quantite"]
+            b["persos"] += 1
+            if b["record"] is None or r["quantite"] > b["record"][1]:
+                b["record"] = (r["nom"], r["quantite"])
+    res = []
+    for l in lignes.values():
+        l["instances"] = l["donjons"] + l["raids10"] + l["raids20"] + l["raids40"]
+        l["detail"].sort(key=lambda d: (-d[2], d[0]))
+        if l["instances"] or l["boss"]:
+            res.append(l)
+    res.sort(key=lambda l: (-l["instances"], -l["boss"], l["nom"]))
+    return res, sorted(boss.values(), key=lambda b: (-b["persos"], -b["total"], b["instance"]))
+
+
 # ---------- Récapitulatif ----------
 def gains(con, heures):
     limite = (datetime.datetime.now() - datetime.timedelta(hours=heures)).isoformat(timespec="seconds")
@@ -1266,7 +1350,11 @@ def fiche(con, nom):
     categories, cl_morts = classement_morts(con)
     place_morts = next((i for i, l in enumerate(cl_morts, 1) if l["nom"] == nom), None)
     morts = cl_morts[place_morts - 1] if place_morts else None
+    cl_donjons = classement_donjons(con)[0]
+    place_donjons = next((i for i, l in enumerate(cl_donjons, 1) if l["nom"] == nom), None)
     return {"morts": morts, "place_morts": place_morts, "nb_morts": len(cl_morts),
+            "donjons": cl_donjons[place_donjons - 1] if place_donjons else None,
+            "place_donjons": place_donjons, "nb_donjons": len(cl_donjons),
             "perso": dict(perso), "paliers": paliers, "historique": historique, "courbe": courbe(con, [nom]), "place": classement.index(nom) + 1,
             "membres": len(classement), "rythme": rythme, "gain24": gains(con, 24).get(nom, 0),
             "joueur": proprietaires(con, [nom]).get(nom),
@@ -1853,6 +1941,11 @@ h2 small{font-family:var(--f-corps);font-size:.8rem;color:var(--doux);font-weigh
 a{color:var(--cristal);text-decoration:none}
 .num{font-variant-numeric:tabular-nums}
 small.bg{color:var(--doux);font-weight:500;white-space:nowrap}
+table.boss-guilde,.bloc table.boss-guilde{min-width:0}table.boss-guilde td small{display:block;color:var(--doux)}
+.chiffres-donjons{display:flex;flex-wrap:wrap;gap:.6rem 1.6rem;margin:.2rem 0 .8rem}
+.chiffres-donjons .chiffre{display:flex;flex-direction:column}
+.chiffres-donjons .chiffre b{font-size:1.4rem}
+.chiffres-donjons .chiffre small{color:var(--doux)}
 .sec{display:flex;flex-direction:column;gap:14px}
 .carte{background:var(--verre);border:1px solid var(--trait);border-radius:16px}
 /* En-tête et navigation (v1.22.0) : bannière sur l'accueil, barre compacte ailleurs */
@@ -2444,6 +2537,28 @@ STATS = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <small>Lu sur le profil Blizzard de chaque perso : un profil pas encore publié n'apparaît pas. Les morts en champs de bataille sont affichées entre parenthèses, mais ne comptent pas pour le classement.</small>
 </section>{% endif %}
 
+{% if donjons %}<section class="sec" id="donjons">
+{% set raids40 = donjons|sum(attribute="raids40") %}
+<h2>Donjons et raids <small>{{ donjons|sum(attribute="instances") }} instances lancées dans la guilde · statistiques Blizzard</small></h2>
+<div class="carte table-wrap"><table class="donjons"><thead><tr><th>#</th><th>Personnage</th><th title="Entrées en donjon et en raid">Instances</th>
+<th>Donjons à 5</th><th>Raids à 10</th><th>Raids à 20</th>{% if raids40 %}<th>Raids à 40</th>{% endif %}<th title="Boss de fin d'instance vaincus">Boss vaincus</th></tr></thead><tbody>
+{% for d in donjons %}<tr><td class="rang num">{{ "🗝️" if loop.first else loop.index }}</td>
+<td class="nom" style="color:{{ couleur(d.classe) }}"><span class="dot" style="background:{{ couleur(d.classe) }}"></span><a class="lien-perso" href="perso/{{ d.nom|urlencode }}#donjons">{{ d.nom }}</a></td>
+<td><b class="num">{{ d.instances }}</b></td><td class="num">{{ d.donjons or "" }}</td><td class="num">{{ d.raids10 or "" }}</td><td class="num">{{ d.raids20 or "" }}</td>
+{% if raids40 %}<td class="num">{{ d.raids40 or "" }}</td>{% endif %}
+<td class="num"{% if d.detail %} title="{% for i, b, n in d.detail %}{{ b }} ({{ i }}) : {{ n }}{{ "&#10;"|safe if not loop.last }}{% endfor %}"{% endif %}>{{ d.boss or "" }}</td></tr>
+{% endfor %}</tbody></table></div>
+<small>Blizzard compte les entrées dans une instance (ou les tentatives pour les raids à 20 et 40), pas les instances terminées : les boss de fin vaincus donnent les instances menées au bout.</small>
+</section>{% endif %}
+
+{% if boss %}<section class="sec" id="boss">
+<h2>Boss de fin d'instance <small>{{ boss|length }} boss vaincus par la guilde · du plus fréquenté au plus rare</small></h2>
+<div class="carte table-wrap"><table class="boss-guilde"><thead><tr><th>Boss</th><th>Victoires</th><th>Persos</th><th>Record</th></tr></thead><tbody>
+{% for b in boss %}<tr><td>{{ b.boss }}<small>{{ b.instance }}</small></td><td class="num">{{ b.total }}</td><td class="num">{{ b.persos }}</td>
+<td><a class="lien-perso" href="perso/{{ b.record[0]|urlencode }}#donjons">{{ b.record[0] }}</a> <small class="num">{{ b.record[1] }}</small></td></tr>
+{% endfor %}</tbody></table></div>
+</section>{% endif %}
+
 {% if top %}<section class="sec">
 <h2>Meilleurs contributeurs <small>merci pour vos envois !</small></h2>
 <div class="contribs">{% for c in top %}
@@ -2453,7 +2568,7 @@ STATS = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 {% endfor %}</div>
 </section>{% endif %}
 
-{% if not morts and not top %}<p class="vide-etat">Pas encore de statistiques : elles arrivent avec la collecte par l'API Blizzard et les envois de l'addon.</p>{% endif %}
+{% if not morts and not donjons and not top %}<p class="vide-etat">Pas encore de statistiques : elles arrivent avec la collecte par l'API Blizzard et les envois de l'addon.</p>{% endif %}
 """ + PIED + """</div></body></html>"""
 
 METIERS_PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
@@ -2546,10 +2661,19 @@ FICHE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 </section>
 
 {% if morts %}<section class="carte bloc" id="morts">
-<div class="bloc-tete"><h2>Morts <small>{{ morts.hors_bg }} au total{% if morts.bg %} (+{{ morts.bg }} en champs de bataille){% endif %} · {{ ordinal(place_morts) }} sur {{ nb_morts }} au <a href="./#morts">classement des morts</a></small></h2></div>
+<div class="bloc-tete"><h2>Morts <small>{{ morts.hors_bg }} au total{% if morts.bg %} (+{{ morts.bg }} en champs de bataille){% endif %} · {{ ordinal(place_morts) }} sur {{ nb_morts }} au <a href="stats#morts">classement des morts</a></small></h2></div>
 {% if morts.detail %}<div class="table-wrap"><table><thead><tr><th>Statistique</th><th>Nombre</th></tr></thead><tbody>
 {% for l, n in morts.detail %}<tr><td>{{ l }}</td><td class="num">{{ n }}</td></tr>{% endfor %}
 </tbody></table></div>{% else %}<span class="vide">{{ "Aucune mort, bravo !" if morts.total == 0 else "Pas de détail par catégorie." }}</span>{% endif %}
+</section>{% endif %}
+
+{% if donjons %}<section class="carte bloc" id="donjons">
+<div class="bloc-tete"><h2>Donjons et raids <small>{{ donjons.instances }} instance{{ "s" if donjons.instances > 1 }} · {{ ordinal(place_donjons) }} sur {{ nb_donjons }} au <a href="stats#donjons">classement</a></small></h2></div>
+<div class="chiffres-donjons">{% for cle, libelle in (("donjons", "Donjons à 5"), ("raids10", "Raids à 10"), ("raids20", "Raids à 20"), ("raids40", "Raids à 40"), ("boss", "Boss vaincus")) %}{% if donjons[cle] or cle in ("donjons", "boss") %}
+<div class="chiffre"><b class="num">{{ donjons[cle] }}</b><small>{{ libelle }}</small></div>{% endif %}{% endfor %}</div>
+{% if donjons.detail %}<div class="table-wrap"><table class="boss-guilde"><thead><tr><th>Boss de fin</th><th>Victoires</th></tr></thead><tbody>
+{% for i, b, n in donjons.detail %}<tr><td>{{ b }}<small>{{ i }}</small></td><td class="num">{{ n }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<span class="vide">Aucun boss de fin d'instance vaincu pour l'instant.</span>{% endif %}
 </section>{% endif %}
 
 {% if metiers is not none %}<section class="carte bloc" id="metiers">
@@ -2952,8 +3076,9 @@ def route_progression():
 def route_stats():
     with db() as con:
         categories_morts, morts = classement_morts(con)
+        donjons, boss = classement_donjons(con)
         top = contributeurs(con, 3)
-    return render_template_string(STATS, guilde=NOM_GUILDE, titre="Statistiques", morts=morts,
+    return render_template_string(STATS, guilde=NOM_GUILDE, titre="Statistiques", morts=morts, donjons=donjons, boss=boss,
                                   categories_morts=categories_morts, top=top, couleur=lambda c: couleur(c, "#e6eefb"))
 
 
@@ -3045,7 +3170,7 @@ def reinitialiser():
         con.backup(copie)
         return {t: con.execute(f"DELETE FROM {t}").rowcount
                 for t in ("personnages", "historique", "exploits", "envois", "proprietaires", "inactifs", "morts",
-                          "metiers", "recettes_connues", "reglages")}
+                          "statistiques", "metiers", "recettes_connues", "reglages")}
 
 
 @app.route("/envoyer", methods=["POST"])
@@ -3622,6 +3747,7 @@ def route_export():
             "inactifs": [dict(r) for r in con.execute("SELECT * FROM inactifs ORDER BY nom")],
             "rangs": [dict(r) for r in con.execute("SELECT * FROM rangs ORDER BY id")],
             "morts": [dict(r) for r in con.execute("SELECT * FROM morts ORDER BY nom, stat")],
+            "statistiques": [dict(r) for r in con.execute("SELECT * FROM statistiques ORDER BY nom, stat")],
             "metiers": [dict(r) for r in con.execute("SELECT * FROM metiers ORDER BY nom, metier")],
             "recettes_connues": [dict(r) for r in con.execute("SELECT * FROM recettes_connues ORDER BY nom, recette")],
             # v1.19.0 : raids (pas vidés par la remise à zéro)

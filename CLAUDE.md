@@ -84,7 +84,7 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
 
 ## Serveur (app.py)
 - Flask + SQLite, servi par gunicorn (1 worker) sur le port 8080.
-- Tables : `personnages`, `historique` (chaque montée de niveau), `exploits`
+- Tables : `personnages`, `historique` (chaque montée de niveau), `statistiques` (v1.25.0), `exploits`
   (UNIQUE palier+nom → une annonce ne part jamais deux fois), `envois`, `comptes`
   (connexion Discord, voir plus bas), `proprietaires` (personnage → joueur, v1.6.0), `inactifs`
   (v1.8.0), `rangs` (référentiel des noms de rangs, v1.10.0), `morts` (v1.14.0), `metiers`, `recettes_connues`, `recettes`, `reglages` (v1.16.0),
@@ -240,8 +240,19 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   « (+N BG) », colonne gardée. Vu le 26/11 : Souledge Forever 169 dont 120 en BG, Wagyu Steak 135 dont 110.
   Page Statistiques (`/stats`, v1.22.0 ; avant l'accueil) : bloc `#morts` (💀 au 1ᵉʳ, détail en `title`), caché sans
   données ; fiche : bloc `#morts` (détail + place). Vidée par `reinitialiser()`, dans `/export.json`.
-  L'API donne aussi (non exploités) : `experience` (XP dans le niveau), victimes, quêtes, donjons,
-  métiers, voyages, consommables. **Pas de temps de jeu (`/played`)** nulle part dans l'API.
+  L'API donne aussi : `experience` (XP dans le niveau, non exploitée). **Pas de temps de jeu (`/played`)
+  ni d'or** nulle part dans l'API (or : vérifié le 21/12 sur les 57 profils publiés, aucune statistique de richesse).
+- Statistiques, donjons et raids (v1.25.0, demandé par Gaël le 21/12) : `lire_profil()` → `detail["stats"]` =
+  `analyser_statistiques()` = toutes les stats de `/achievements/statistics` **sauf la catégorie 122** (morts), catégorie =
+  chemin (« Donjons et raids/Boss », « Personnage/Consommables »…) → `enregistrer_statistiques()` → table `statistiques(nom,
+  stat, categorie, libelle, quantite, maj, PK(nom, stat))`, `MAX` comme les morts (vidée par `reinitialiser()`, dans
+  `/export.json`). Catégorie 14807 « Donjons et raids » : `STAT_DONJONS` 932 entrées donjons à 5, 933 entrées raids à 10,
+  934 raids à 20 tentés, 64184 raids à 40 tentés ; sous-catégorie 14821 « Boss » (`CAT_BOSS`) : « Morts de <boss>
+  (<instance>) » = **victoires** du perso sur le boss de fin (`boss_de_stat()`, `BOSS_STAT`). `classement_donjons(con)` →
+  `(lignes, boss)` hors exclus, tri par `instances` (somme des entrées), puis boss vaincus ; boss de la guilde triés par
+  nombre de persos. `/stats` : blocs `#donjons` et `#boss` ; fiche : bloc `#donjons` (`table.boss-guilde` sans `min-width`).
+  Vu le 21/12 : 50 persos, 3 711 instances, 27 boss ; Lendive Forever 802 donjons et 623 Theradras (Maraudon).
+  Le reste de la table (quêtes, victimes, BG gagnés, consommables, voyages, réputations, épiques…) n'est pas encore affiché.
 - Spécialisations (v1.15.0) : 4ᵉ valeur de `lire_api_blizzard()` = `details = {nom: {"morts", "spe"}}`
   (profil en 200 seulement ; 3 requêtes par membre : profil, statistiques, spés, lues en parallèle par
   `lire_profil()` depuis la v1.15.1 : garder la collecte sous les 10 s du `rest_command`). `{chemin_profil}/specializations`
@@ -438,7 +449,10 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `external_hostname` = `ha.gawel.be`). Modifiable via `ha_manage_app(options=…)` en renvoyant
   **toute** la liste `additional_hosts`, puis redémarrage (le connecteur coupe ~1 min, normal).
 
-## État au 14 décembre 2026 (v1.23.0 déployée, v1.24.0 en attente)
+## État au 21 décembre 2026 (v1.23.0 déployée au moins, v1.24.0 et v1.25.0 en attente)
+- ⏳ v1.25.0 : donjons et raids par perso (voir *Serveur*, Statistiques), demandé par Gaël le 21/12. Test
+  `test_donjons_et_raids_lus_par_l_api`, rejouée sur les statistiques réelles des 57 profils publiés (rendu à 1280 et 390 px).
+  Au déploiement : la 1ʳᵉ collecte remplit `statistiques` ; vérifier `/stats#donjons` et une fiche.
 - ⏳ v1.24.0 : boss d'un loot modifiable et appris (voir *Serveur*, Raids), choisi avec Gaël le 14/12 parmi édition / tables
   Wowhead / suppression. Test `test_boss_d_un_loot_corrige_et_appris`, rendu vérifié en local (1000 et 390 px). Au déploiement :
   corriger les boss des loots du raid Hyjal du 13/12 (`/raids/3`), vérifier `loot_boss` dans `/export.json`.
@@ -701,4 +715,6 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
 12. Idées en attente : maquette
     artefact pour présenter le projet à la guilde ; page « Toute l'activité » (fil complet) ; autres statistiques de l'API (victimes, quêtes,
     donjons/boss, `experience` pour un niveau décimal) ; métiers : alerte quand une recette rare
-    arrive dans la guilde ; annonce Discord du 1ᵉʳ au classement des morts.
+    arrive dans la guilde ; annonce Discord du 1ᵉʳ au classement des morts ; records de la guilde à partir de la table
+    `statistiques` (quêtes, créatures, BG gagnés, potions…) ; or des persos : seulement par l'addon (`GetMoney()`, persos
+    du joueur), pas dans l'API.
