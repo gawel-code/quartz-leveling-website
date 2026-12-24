@@ -2166,11 +2166,11 @@ def test_page_loots_et_statistiques(raids_client):
         stats = g["stats_loots"](con)
         assert [l["objet"]["id"] for l in g["loots_guilde"](con)] == [7, 5, 2, 3, 1]  # désenchantés absents
     # « Rare » (un seul raid à 20) et la mule exclus ; banque et désenchantement non comptés
-    assert [(l["nom"], l["loots"], l["raids"], l["raids20"], l["dernier"], l["depuis"]) for l in stats] == [
-        ("Anar", 2, 3, 2, "2026-12-20", 0), ("Mok", 1, 3, 2, "2026-12-06T21:00:00", 2), ("Zul", 0, 2, 2, None, 2)]
+    assert [(l["nom"], l["loots"], l["raids"], l["dernier"], l["depuis"]) for l in stats] == [  # Barrow Deeps (raid 3, à 10) ignoré
+        ("Anar", 1, 2, "2026-12-06T21:00:00", 1), ("Mok", 1, 2, "2026-12-06T21:00:00", 1), ("Zul", 0, 2, None, 2)]
     connecter()
     page = c.get("/loots").text
-    assert 'aria-current="page">Loots</a>' in page and "A le plus looté" in page and "Jamais" in page and "2 raids depuis" in page
+    assert 'aria-current="page">Loots</a>' in page and "A le plus looté" in page and "Jamais" in page and "1 raid depuis" in page and "raids à 10" not in page and "à 10 comme" not in page
     assert "[Objet n° 5]" in page and "[Objet n° 4]" not in page and "Désenchant<" not in page
 
 

@@ -5,7 +5,7 @@ Site public de progression de la guilde **Quartz Forever** (Horde, serveur PvE) 
 classement des membres, tableau d'honneur des paliers, classement des morts, donjons et raids, records de la guilde, fil d'activité, annonces Discord
 et, pour les membres connectés, les métiers et recettes connues de la guilde.
 
-**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.28.0
+**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.28.1
 
 ## Fonctionnement
 
@@ -104,7 +104,8 @@ WoW + addon GuildExport ──► GuildExport.lua (SavedVariables, écrit à la 
   personnage : bloc « Raids » (nombre, 5 derniers, loots reçus pour les membres connectés).
 - **Loots** (v1.28.0) : `/loots`, membres connectés : tous les loots attribués (date, objet, receveur, réponse, boss, raid ;
   recherche, filtres par instance et réponse) et statistiques des persos ayant fait au moins **2 raids à 20** : qui a le plus
-  looté, le moins looté, et depuis quand chacun n'a plus rien reçu (nombre de raids depuis). Les loots désenchantés sont
+  looté, le moins looté, et depuis quand chacun n'a plus rien reçu (nombre de raids depuis). Seuls les raids à 20 comptent
+  dans les statistiques (v1.28.1) ; le tableau garde les loots de tous les raids. Les loots désenchantés sont
   ignorés partout ; ceux mis en banque restent dans le tableau, hors statistiques ; persos exclus absents des statistiques.
 - **Progression en raid** (v1.20.0) : premier bloc de l'accueil, une carte par raid de Forever (Hyjal Summit,
   Barrow Deeps : boss tués / total) et une case par boss avec son portrait (en couleur une fois tué, en gris
@@ -332,6 +333,7 @@ pytest -q
 
 | Version | Changements |
 |---|---|
+| 1.28.1 | Loots : statistiques calculées sur les raids à 20 seulement (raids, loots, dernier loot) |
 | 1.28.0 | Page Loots (`/loots`, membres connectés) : tableau de tous les loots attribués et statistiques (le plus / le moins looté, dernier loot, à partir de 2 raids à 20) ; boss des loots RCLootCouncil déduit des tables de loot de Hyjal Summit et Barrow Deeps, bouton « Corriger les boss » pour les imports précédents |
 | 1.27.0 | Classement complet de chaque record (`/stats/<id>`), ouvert depuis le nom du record sur `/stats` et sur la fiche |
 | 1.26.0 | Records de la guilde sur `/stats` (33 statistiques en six groupes, podium de 3, total de la guilde) et records détenus sur la fiche |

@@ -1990,30 +1990,29 @@ def loots_guilde(con):
 
 
 def stats_loots(con):
-    """Loots par perso ayant fait au moins MIN_RAIDS_20 raids à 20 (hors exclus) : raids, loots de tous les raids,
-    dernier loot (date du raid) et raids faits depuis (tous ses raids s'il n'a jamais rien reçu)."""
+    """Loots par perso ayant fait au moins MIN_RAIDS_20 raids à 20 (hors exclus). Seuls les raids à 20 comptent
+    (v1.28.1 : ni raids, ni loots des raids à 10) : raids, loots, dernier loot (date du raid) et raids faits depuis (tous ses raids s'il n'a jamais rien reçu)."""
     persos = {normaliser(p["nom"]): p for p in con.execute("SELECT nom, classe FROM personnages")}
     exclus = {normaliser(n) for n in inactifs(con)}
     lignes = {}
     for p in con.execute("""SELECT p.nom, p.classe, r.id, r.date, r.instance FROM raid_participants p
                             JOIN raids r ON r.id = p.raid ORDER BY r.date, r.id"""):
         cle = normaliser(p["nom"])
-        if cle in exclus:
+        if cle in exclus or p["instance"] not in RAIDS_20:
             continue
         info = persos.get(cle)
-        l = lignes.setdefault(cle, {"nom": info["nom"] if info else p["nom"], "fiche": bool(info), "raids": [], "raids20": 0,
+        l = lignes.setdefault(cle, {"nom": info["nom"] if info else p["nom"], "fiche": bool(info), "raids": [],
                                     "classe": (info["classe"] if info else "") or p["classe"] or "", "loots": 0, "dernier": None})
         l["raids"].append((p["date"], p["id"]))
-        l["raids20"] += p["instance"] in RAIDS_20
-    for l in con.execute("""SELECT l.receveur, l.reponse, r.id, r.date FROM loots l JOIN raids r ON r.id = l.raid
+    for l in con.execute("""SELECT l.receveur, l.reponse, r.id, r.date, r.instance FROM loots l JOIN raids r ON r.id = l.raid
                             ORDER BY r.date, r.id"""):
         ligne = lignes.get(normaliser(l["receveur"]))
-        if ligne and l["reponse"] not in HORS_STATS:
+        if ligne and l["instance"] in RAIDS_20 and l["reponse"] not in HORS_STATS:
             ligne["loots"] += 1
             ligne["dernier"] = (l["date"], l["id"])
     res = []
     for l in lignes.values():
-        if l["raids20"] < MIN_RAIDS_20:
+        if len(l["raids"]) < MIN_RAIDS_20:
             continue
         dernier = l["dernier"]
         res.append({**l, "raids": len(l["raids"]), "dernier": dernier[0] if dernier else None,
@@ -3839,18 +3838,18 @@ LOOTS_PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <div class="page">
 """ + ENTETE + """
 <section class="sec" id="stats-loots">
-<h2>Statistiques <small>persos avec au moins {{ min_raids }} raids à 20</small></h2>
+<h2>Statistiques <small>raids à 20 · persos avec au moins {{ min_raids }} raids</small></h2>
 {% if stats %}<div class="records trois">
 {% if plus %}{{ carte("A le plus looté", plus, nb_loots, nb_raids) }}{% endif %}
 {{ carte("A le moins looté", moins, nb_loots, nb_raids) }}
 {{ carte("N'a plus looté depuis le", attente, dernier_loot, depuis) }}</div>
-<div class="carte table-wrap"><table><thead><tr><th>Personnage</th><th>Loots</th><th>Raids</th><th>dont à 20</th><th>Loots par raid</th><th>Dernier loot</th><th>Raids depuis</th></tr></thead><tbody>
+<div class="carte table-wrap"><table><thead><tr><th>Personnage</th><th>Loots</th><th>Raids</th><th>Loots par raid</th><th>Dernier loot</th><th>Raids depuis</th></tr></thead><tbody>
 {% for l in stats %}<tr><td class="nom" style="color:{{ couleur(l.classe) }}"><span class="dot" style="background:{{ couleur(l.classe) }}"></span>{{ perso(l) }}</td>
-<td><b class="num">{{ l.loots }}</b></td><td class="num">{{ l.raids }}</td><td class="num">{{ l.raids20 }}</td>
+<td><b class="num">{{ l.loots }}</b></td><td class="num">{{ l.raids }}</td>
 <td class="num">{{ ("%.1f"|format(l.ratio))|replace(".", ",") }}</td><td class="num">{{ dernier_loot(l) }}</td><td class="num">{{ l.depuis }}</td></tr>
 {% endfor %}</tbody></table></div>
 {% else %}<p class="vide-etat">Personne n'a encore fait {{ min_raids }} raids à 20.</p>{% endif %}
-<small>Loots de tous les raids enregistrés, à 10 comme à 20. Les objets désenchantés ou mis en banque ne comptent pas.</small>
+<small>Les objets désenchantés ou mis en banque ne comptent pas.</small>
 </section>
 <section class="carte bloc" id="loots">
 <div class="bloc-tete"><h2>Loots attribués <small id="nombre">{{ loots|length }} loot{{ "s" if loots|length > 1 }}</small></h2></div>
