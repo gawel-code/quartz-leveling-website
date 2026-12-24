@@ -2106,9 +2106,9 @@ def test_import_rclootcouncil(raids_client):
     loots = {l["objet"]: l for l in c.get("/export.json?token=tok").json["loots"]}
     assert set(loots) == {278271, 278537, 278273, 278206}
     assert (loots[278271]["boss"], loots[278271]["reponse"], loots[278271]["note"]) == (
-        "Time-Lost Battalion", "mainspec", "Je pense que c'est BIS Phase")
+        "Ancient of Decay", "mainspec", "Je pense que c'est BIS Phase")  # table de loot, pas le boss de RCLC
     assert (loots[278537]["boss"], loots[278537]["reponse"]) == ("Sylvestris Dusksong", "mineur")
-    assert (loots[278206]["boss"], loots[278206]["reponse"], loots[278206]["receveur"]) == ("Trash", "banque", "Anar Forever")
+    assert (loots[278206]["boss"], loots[278206]["reponse"], loots[278206]["receveur"]) == ("Bandalar, Summit Guardian", "banque", "Anar Forever")
     assert loots[278273]["reponse"] == "offspec" and loots[278271]["rclc"] == "1797200851-6"
     # Recoller le même export n'ajoute rien
     r = c.post("/raids/1", data={"action": "importer_rclc", "rclc": json.dumps(RCLC)})
@@ -2135,13 +2135,60 @@ def test_boss_d_un_loot_corrige_et_appris(raids_client):
     c.post("/raids/1", data={"action": "boss_loot", "loot": str(loots[278206]["id"]), "boss": "Trash"})
     export = c.get("/export.json?token=tok").json
     assert {l["objet"]: l["boss"] for l in export["loots"]}[278537] == "Time-Lost Battalion"
-    assert export["loot_boss"] == [{"objet": 278537, "instance": "Hyjal Summit", "boss": "Time-Lost Battalion",
-                                    "maj": export["loot_boss"][0]["maj"]}]
+    # La correction l'emporte sur la table de loot, même vers « Trash »
+    assert [(l["objet"], l["instance"], l["boss"]) for l in export["loot_boss"]] == [
+        (278206, "Hyjal Summit", "Trash"), (278537, "Hyjal Summit", "Time-Lost Battalion")]
     # Raid suivant : l'objet appris est rangé sous le bon boss malgré RCLC
     c.post("/raids", data={"action": "creer", "date": "2026-12-20T21:00", "instance": "Hyjal Summit"})
     suivant = [dict(e, date="2026/12/20", id=e["id"] + "b") for e in RCLC]
     c.post("/raids/2", data={"action": "importer_rclc", "rclc": json.dumps(suivant)})
     boss = {l["objet"]: l["boss"] for l in c.get("/export.json?token=tok").json["loots"] if l["raid"] == 2}
-    assert boss[278537] == "Time-Lost Battalion" and boss[278273] == "Sylvestris Dusksong"
+    assert boss[278537] == "Time-Lost Battalion" and boss[278273] == "Sylvestris Dusksong" and boss[278206] == "Trash"
     # Loot inconnu
     assert c.post("/raids/1", data={"action": "boss_loot", "loot": "999", "boss": "X"}).status_code == 400
+
+
+def test_page_loots_et_statistiques(raids_client):
+    c, connecter, _ = raids_client
+    g = c.application.view_functions["index"].__globals__
+    assert c.get("/loots").status_code == 302  # réservé aux membres connectés
+    with g["db"]() as con:
+        for rid, date, instance in ((1, "2026-12-06T21:00:00", "Hyjal Summit"), (2, "2026-12-13T21:00:00", "Hyjal Summit"),
+                                    (3, "2026-12-20", "Barrow Deeps")):
+            con.execute("INSERT INTO raids(id, date, instance) VALUES(?,?,?)", (rid, date, instance))
+        for nom, raids in (("Anar", (1, 2, 3)), ("Mok", (1, 2, 3)), ("Zul", (1, 2)), ("Rare", (1, 3)), ("Mule", (1, 2))):
+            con.executemany("INSERT INTO raid_participants VALUES(?,?,?,?,?)", [(i, nom, "Mage", 1, "wcl") for i in raids])
+        con.execute("INSERT INTO inactifs VALUES('Mule', 'mule', 'x')")
+        for raid, objet, nom, reponse in ((1, 1, "Anar", "bis"), (3, 2, "anar", "upgrade"), (1, 3, "Mok", "offspec"),
+                                          (2, 4, "Mok", "desenchant"), (3, 5, "Mok", "banque"), (2, 6, "Zul", "desenchant"),
+                                          (3, 7, "Rare", "bis")):
+            con.execute("INSERT INTO loots(raid, objet, boss, receveur, reponse) VALUES(?,?,'Trash',?,?)", (raid, objet, nom, reponse))
+        stats = g["stats_loots"](con)
+        assert [l["objet"]["id"] for l in g["loots_guilde"](con)] == [7, 5, 2, 3, 1]  # désenchantés absents
+    # « Rare » (un seul raid à 20) et la mule exclus ; banque et désenchantement non comptés
+    assert [(l["nom"], l["loots"], l["raids"], l["raids20"], l["dernier"], l["depuis"]) for l in stats] == [
+        ("Anar", 2, 3, 2, "2026-12-20", 0), ("Mok", 1, 3, 2, "2026-12-06T21:00:00", 2), ("Zul", 0, 2, 2, None, 2)]
+    connecter()
+    page = c.get("/loots").text
+    assert 'aria-current="page">Loots</a>' in page and "A le plus looté" in page and "Jamais" in page and "2 raids depuis" in page
+    assert "[Objet n° 5]" in page and "[Objet n° 4]" not in page and "Désenchant<" not in page
+
+
+def test_tables_de_loot_et_reattribution(raids_client):
+    c, connecter, etat = raids_client
+    g = c.application.view_functions["index"].__globals__
+    # Chaque boss des tables est un boss du site (Umbrinoth, caché, n'a pas encore d'id Warcraft Logs)
+    connus = {(i, n) for i, n in g["BOSS"].values()}
+    assert {t for t in g["TABLES_LOOT"].values() if t[1] != "Trash"} - connus == {("Barrow Deeps", "Umbrinoth")}
+    assert connus & set(g["TABLES_LOOT"].values()) == {(i, n) for i, n in connus if i in ("Hyjal Summit", "Barrow Deeps")}
+    assert "tables_loot.json" in (APP.parent / "Dockerfile").read_text()
+    connecter(ADMIN_ID)
+    c.post("/raids", data={"action": "creer", "date": "2026-12-13T21:00", "instance": "Hyjal Summit"})
+    with g["db"]() as con:  # anciens imports au mauvais boss, objet hors table, saisie à la main
+        con.executemany("INSERT INTO loots(raid, objet, boss, receveur, reponse, rclc) VALUES(1,?,'The Wild King','Mok','bis',?)",
+                        [(278271, "a"), (279026, "b"), (19019, "c"), (278202, None)])
+    assert "1 loot de RCLootCouncil" in c.get("/raids/1").text
+    r = c.post("/raids/1", data={"action": "reattribuer_boss"})
+    assert "1 loot rangé sous le bon boss" in r.text and "Corriger les boss" not in r.text
+    boss = {l["objet"]: l["boss"] for l in c.get("/export.json?token=tok").json["loots"]}
+    assert boss == {278271: "Ancient of Decay", 279026: "The Wild King", 19019: "The Wild King", 278202: "The Wild King"}
