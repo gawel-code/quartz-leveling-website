@@ -110,7 +110,7 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   « simple » s'il dépasse le dernier palier. Seuls les paliers de 10 sont stockés
   dans `exploits` ; le tableau d'honneur affiche le top 3 (10–50) et tous les 60.
 - Routes : `/` (accueil : progression en raid, chiffres clés, fil d'activité, raccourcis), `/membres` (classement), `/progression`
-  (courbe, tableau d'honneur, dernières montées), `/stats` (records, morts, donjons et raids, boss, contributeurs), `/stats/<id>` (classement complet d'un record), `/icone/boss/<id>.jpg`, `/contribuer`
+  (courbe, tableau d'honneur, dernières montées), `/stats` (records, morts, donjons et raids, boss, contributeurs), `/stats/<id>` (classement complet d'un record), `/loots` (v1.28.0), `/icone/boss/<id>.jpg`, `/contribuer`
   (formulaire), `POST /envoyer` (header `X-Cle`), `/collecter`, `/recap`,
   `/export.json`, `POST /reinitialiser` (vide progression, envois, associations et exclusions — pas `comptes` ni `rangs` —, copie dans
   `<DB>.avant-reset`) — ces quatre protégées par `?token=`.
@@ -368,11 +368,24 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   loots) → v1.24.0 : action `boss_loot` (`<select>` par loot, envoi au changement, bouton dans `<noscript>`), table
   `loot_boss(objet PK, instance, boss, maj)` alimentée par ces corrections (Trash → ligne supprimée), consultée en premier par
   `importer_rclc()` (même instance, ou raid « Instance inconnue »). Pas vidée par la remise à zéro, dans `/export.json`.
+  Remplacé en grande partie par les tables de loot de la v1.28.0 (ci-dessous).
   Nom des objets (v1.19.1) : fiche Blizzard absente pour des objets propres à Forever (278992 en 404, icône en 200) →
   `wowhead_objet()` = `nether.wowhead.com/forever/fr/tooltip/item/{id}?locale=2` (JSON `name`, `quality` 0–5 →
   `QUALITES_WOWHEAD` ; nom non traduit entre crochets, « [Barrow Bastion] », crochets retirés ; id inconnu → 404).
   Affichage `objet_affiche()` : titre « [Nom] » (sinon « [Objet n° …] ») à la couleur de la qualité.
   `completer_objets()` relit à l'affichage d'un raid les objets du cache restés sans nom.
+- Loots (v1.28.0, demandé par Gaël le 24/12) : `/loots` (`route_loots`, session Discord comme les loots d'un raid ; onglet dans
+  `ONGLETS_CONNECTES` = cadenas / absent sans Discord). `loots_guilde(con)` = tableau (sans `HORS_LOOTS` = désenchant) ;
+  `stats_loots(con)` : persos avec ≥ `MIN_RAIDS_20` = 2 raids dont l'instance ∈ `RAIDS_20` (raids à 20 : Hyjal, ZG, AQ20 ; à
+  compléter si un nouveau raid sort), hors exclus ; loots de **tous** les raids, sans `HORS_STATS` = désenchant + banque (la
+  banque : choix de Claude, le receveur garde l'objet pour la guilde), `dernier` = date du raid, `depuis` = raids faits après.
+  **Tables de loot** : `tables_loot.json` (copié par le Dockerfile ; `{instances: {instance: {boss: [ids]}}}`, « Trash »
+  compris) → `TABLES_LOOT = {objet: (instance, boss)}`. Source : pages `tavernforever.com/en/loot/{hyjal-summit,barrow-deeps}/`
+  (ids Wowhead), recoupées le 24/12 avec les 35 pages BiS de `wowforeverbislist.com` (205 pièces concordantes ; 2 divergentes
+  retirées : 278408, 278441). Pages Wowhead en 403, infobulles sans source : pas de lecture directe possible.
+  `boss_des_objets(con, rid)` : corrections (`loot_boss`) > tables > boss RCLC ; `reattribuer_boss()` (action du même nom,
+  bouton visible s'il y a des écarts) ne touche que les loots `rclc IS NOT NULL`. « Trash » est retenu dans `loot_boss` si
+  l'objet est dans les tables. Umbrinoth (boss caché de Barrow Deeps) : dans les tables, pas dans `_BOSS` (id WCL inconnu).
 - Progression en raid (v1.20.0, demandée par Gaël le 13/12) : `progression_raids(con)` pour `RAIDS_PROGRESSION`
   (Hyjal Summit puis Barrow Deeps, boss dans l'ordre de `_BOSS`) → par boss `kills`, `wipes`, `premier` / `dernier`
   (date = `raid_boss.heure`, sinon `raids.date`). Un combat compte par `encounter` (id ≥ 100000 ramené à id % 10000) quelle
@@ -460,8 +473,11 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `external_hostname` = `ha.gawel.be`). Modifiable via `ha_manage_app(options=…)` en renvoyant
   **toute** la liste `additional_hosts`, puis redémarrage (le connecteur coupe ~1 min, normal).
 
-## État au 21 décembre 2026 (v1.26.0 déployée ; v1.27.0 en attente)
-- ⏳ v1.27.0 : classement complet de chaque record (voir *Serveur*, Records), demandé par Gaël le 21/12 après avoir vu les
+## État au 24 décembre 2026 (v1.26.0 déployée ; v1.27.0 mergée, déploiement non confirmé ; v1.28.0 en attente)
+- ⏳ v1.28.0 : page Loots et boss des loots RCLC par tables de loot (voir *Serveur*, Loots), demandés par Gaël le 24/12. Tests
+  `test_page_loots_et_statistiques`, `test_tables_de_loot_et_reattribution` ; rendu vérifié à 1280 et 390 px (données d'exemple).
+  Au déploiement : `/loots`, puis « Corriger les boss » sur chaque raid déjà importé (`/raids/3`…).
+- ✅ v1.27.0 (mergée, PR #67 ; déploiement non confirmé) : classement complet de chaque record (voir *Serveur*, Records), demandé par Gaël le 21/12 après avoir vu les
   records en ligne. Test dans `test_records_de_la_guilde`, rendu vérifié à 1280 et 390 px sur une collecte réelle.
 - ✅ v1.26.0 (mergée le 21/12, PR #66) : records de la guilde. **Déployée** (pied « v1.26.0 » vu par Gaël le 21/12) ; les blocs
   sont apparus après une collecte forcée (`rest_command.quartz_collecter`) : la table `statistiques` ne se remplit qu'à la
@@ -727,7 +743,7 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
 9. Plus tard : sauvegarde nuitière de `/export.json` par Home Assistant.
 10. Plus tard : notification HA (en plus de Discord) quand un membre passe 60.
 11. Raids, suite : ~~import RCLootCouncil~~ (v1.23.0, JSON seulement ; CSV et aperçu avant validation si besoin) ; liste automatique des rapports de la guilde quand l'API WCL
-    Forever répondra ; statistiques de présence (% des raids, par joueur via `proprietaires`) et de loots ; noms français
+    Forever répondra ; statistiques de présence (% des raids, par joueur via `proprietaires`) ; tables de loot à compléter aux prochains raids ; noms français
     des raids et boss de Forever quand une source les donnera (Wowhead, journal Blizzard).
 12. Idées en attente : maquette
     artefact pour présenter le projet à la guilde ; page « Toute l'activité » (fil complet) ; autres statistiques de l'API (victimes, quêtes,

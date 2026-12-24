@@ -5,7 +5,7 @@ Site public de progression de la guilde **Quartz Forever** (Horde, serveur PvE) 
 classement des membres, tableau d'honneur des paliers, classement des morts, donjons et raids, records de la guilde, fil d'activité, annonces Discord
 et, pour les membres connectés, les métiers et recettes connues de la guilde.
 
-**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.27.0
+**En ligne :** https://quartz.gawel.be — **Version du serveur :** 1.28.0
 
 ## Fonctionnement
 
@@ -50,8 +50,8 @@ WoW + addon GuildExport ──► GuildExport.lua (SavedVariables, écrit à la 
   écrasée par `?`. Envoyer un vieux fichier ne fait rien régresser.
 - **Dates réelles** : quand l'addon fournit l'heure d'une montée de niveau, c'est elle qui
   compte (la plus ancienne connue gagne, jamais dans le futur) ; sinon, l'heure de réception.
-- **Navigation** (v1.22.0) : une barre commune à toutes les pages : Accueil, Raids, Membres, Progression,
-  Métiers (cadenas tant qu'on n'est pas connecté ; absent si la connexion Discord est désactivée), Statistiques ;
+- **Navigation** (v1.22.0) : une barre commune à toutes les pages : Accueil, Raids, Loots, Membres, Progression,
+  Métiers (Loots et Métiers : cadenas tant qu'on n'est pas connecté ; absents si la connexion Discord est désactivée), Statistiques ;
   à droite, le menu du compte (Mon compte, Envoyer mes données, Administration pour les admins, Déconnexion)
   ou « Connexion Discord ». La bannière n'apparaît que sur l'accueil ; ailleurs, barre compacte, titre de page
   et fil d'Ariane sur une fiche ou un raid. Sur téléphone, les onglets défilent et le compte est un avatar.
@@ -96,10 +96,16 @@ WoW + addon GuildExport ──► GuildExport.lua (SavedVariables, écrit à la 
   à midi le lendemain, sont repris ; boss reconnu par son nom ou son premier mot (« Sylvestris and Stormwraith » →
   « Sylvestris Dusksong »), « Unknown » → Trash ; réponse et note reprises ; recoller le même export n'ajoute rien
   (id de l'attribution, ou même objet pour le même receveur). RCLootCouncil note le **dernier boss tué** au moment de
-  l'attribution (faux si les loots sont distribués plus tard) : chaque loot a une liste pour **changer son boss** (v1.24.0,
-  éditeurs) ; le site retient alors « objet → boss » pour l'instance et range cet objet sous ce boss aux imports suivants
-  (« Trash » n'est pas retenu et efface l'apprentissage de l'objet). Fiche
+  l'attribution (faux si les loots sont distribués en fin de raid) : le boss vient donc des **tables de loot** de Hyjal Summit
+  et Barrow Deeps livrées avec l'app (`tables_loot.json`, v1.28.0), celui de RCLootCouncil ne servant que pour un objet
+  absent des tables. « Corriger les boss » applique ces tables aux loots RCLootCouncil déjà importés du raid. Chaque loot
+  garde une liste pour **changer son boss** (v1.24.0, éditeurs) ; la correction est retenue pour l'instance et l'emporte sur
+  les tables aux imports suivants (« Trash » n'est retenu que pour un objet des tables). Fiche
   personnage : bloc « Raids » (nombre, 5 derniers, loots reçus pour les membres connectés).
+- **Loots** (v1.28.0) : `/loots`, membres connectés : tous les loots attribués (date, objet, receveur, réponse, boss, raid ;
+  recherche, filtres par instance et réponse) et statistiques des persos ayant fait au moins **2 raids à 20** : qui a le plus
+  looté, le moins looté, et depuis quand chacun n'a plus rien reçu (nombre de raids depuis). Les loots désenchantés sont
+  ignorés partout ; ceux mis en banque restent dans le tableau, hors statistiques ; persos exclus absents des statistiques.
 - **Progression en raid** (v1.20.0) : premier bloc de l'accueil, une carte par raid de Forever (Hyjal Summit,
   Barrow Deeps : boss tués / total) et une case par boss avec son portrait (en couleur une fois tué, en gris
   sinon), le nombre de kills, la date du premier et du dernier kill (wipes en infobulle). Calculé sur les raids
@@ -164,6 +170,7 @@ Flask + SQLite, servi par gunicorn (1 worker) sur le port 8080.
 | `GET /perso/<nom>` | public | fiche d'un personnage (404 si inconnu ou exclu) ; bloc « Métiers » pour les membres connectés |
 | `GET /metiers` | session Discord | recettes connues dans la guilde, par métier (sinon redirection vers la connexion Discord ; 404 si la connexion Discord est désactivée) |
 | `GET/POST /raids` | public (création : admin ou rôle raid) | liste des raids ; import d'un rapport Warcraft Logs, création à la main |
+| `GET /loots` | session Discord (sinon redirection vers Discord) | loots attribués et statistiques de loots par perso |
 | `GET/POST /raids/<id>` | public (loots : session Discord ; modification : admin ou rôle raid) | détail d'un raid ; boss, participants et loots à ajouter / retirer, modifier ou supprimer le raid |
 | `GET /icone/<id>.jpg` | public | icône d'une recette, d'une spé ou d'une classe, téléchargée une fois depuis Blizzard et servie par le site |
 | `GET/POST /contribuer` | clé du membre | formulaire d'envoi du fichier `GuildExport.lua` |
@@ -325,6 +332,7 @@ pytest -q
 
 | Version | Changements |
 |---|---|
+| 1.28.0 | Page Loots (`/loots`, membres connectés) : tableau de tous les loots attribués et statistiques (le plus / le moins looté, dernier loot, à partir de 2 raids à 20) ; boss des loots RCLootCouncil déduit des tables de loot de Hyjal Summit et Barrow Deeps, bouton « Corriger les boss » pour les imports précédents |
 | 1.27.0 | Classement complet de chaque record (`/stats/<id>`), ouvert depuis le nom du record sur `/stats` et sur la fiche |
 | 1.26.0 | Records de la guilde sur `/stats` (33 statistiques en six groupes, podium de 3, total de la guilde) et records détenus sur la fiche |
 | 1.25.0 | Statistiques : classement des donjons et raids (entrées en donjon à 5, raids à 10, 20 et 40, boss de fin vaincus) et boss de fin de la guilde sur `/stats`, bloc « Donjons et raids » sur la fiche ; toutes les statistiques du profil Blizzard gardées (table `statistiques`, vidée par la remise à zéro, dans `/export.json`) |

@@ -1783,6 +1783,48 @@ def boss_rclc(nom, candidats):
     return proches[0] if len(mot) >= 4 and len(proches) == 1 else nom
 
 
+def tables_loot():
+    """{objet: (instance, boss)} des tables de loot livrées avec l'app (tables_loot.json, ids Wowhead)."""
+    try:
+        d = json.loads(Path(__file__).with_name("tables_loot.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print("Tables de loot illisibles :", e, flush=True)
+        return {}
+    return {o: (instance, boss) for instance, table in d["instances"].items() for boss, objets in table.items() for o in objets}
+
+
+TABLES_LOOT = tables_loot()
+
+
+def boss_du_raid(con, rid):
+    """Noms de boss possibles pour un raid : les siens, puis ceux connus de son instance."""
+    instance = con.execute("SELECT instance FROM raids WHERE id=?", (rid,)).fetchone()[0]
+    noms = [r[0] for r in con.execute("SELECT nom FROM raid_boss WHERE raid=?", (rid,))]
+    return noms + [n for i, n in BOSS.values() if i == instance and n not in noms]
+
+
+def boss_des_objets(con, rid):
+    """{objet: boss} connus pour l'instance du raid (toutes si elle est inconnue) : tables de loot, puis corrections
+    des éditeurs (loot_boss), qui l'emportent."""
+    instance = con.execute("SELECT instance FROM raids WHERE id=?", (rid,)).fetchone()[0]
+    candidats = boss_du_raid(con, rid)
+    res = {o: TRASH if b == TRASH else boss_rclc(b, candidats) for o, (i, b) in TABLES_LOOT.items()
+           if instance in (i, INSTANCE_INCONNUE)}
+    res.update({l["objet"]: l["boss"] for l in con.execute("SELECT * FROM loot_boss")
+                if instance in (l["instance"], INSTANCE_INCONNUE)})
+    return res
+
+
+def reattribuer_boss(con, rid):
+    """Range les loots importés de RCLootCouncil sous leur boss (boss_des_objets()) → nombre de loots corrigés."""
+    connus, n = boss_des_objets(con, rid), 0
+    for l in con.execute("SELECT id, objet, boss FROM loots WHERE raid=? AND rclc IS NOT NULL", (rid,)).fetchall():
+        if connus.get(l["objet"], l["boss"]) != l["boss"]:
+            con.execute("UPDATE loots SET boss=? WHERE id=?", (connus[l["objet"]], l["id"]))
+            n += 1
+    return n
+
+
 def analyser_rclc(texte):
     """Export JSON de RCLootCouncil (liste d'attributions) → liste de dict ; None si le texte n'en est pas un."""
     try:
@@ -1811,18 +1853,15 @@ def analyser_rclc(texte):
 def importer_rclc(con, rid, texte, auteur):
     """Loots épiques d'un export RCLootCouncil rattachés au raid : même instance (sauf raid à l'instance inconnue), du
     jour du raid à midi le lendemain ; qualité lue par lire_objet() (inconnue = ignoré) ; une attribution déjà importée (id RCLC) ou déjà saisie (objet + receveur) est
-    ignorée. Boss : celui appris pour l'objet (loot_boss, corrections des éditeurs), sinon celui de RCLC rapproché
-    par boss_rclc() (RCLC note le dernier boss tué au moment de l'attribution). → (message, classe)."""
+    ignorée. Boss : celui de l'objet dans boss_des_objets() (corrections, tables de loot), sinon celui de RCLC rapproché
+    par boss_rclc() (souvent faux : RCLC note le dernier boss tué au moment de l'attribution). → (message, classe)."""
     entrees = analyser_rclc(texte)
     if not entrees:
         return "Export RCLootCouncil illisible : colle le JSON exporté (liste entre crochets).", "err"
     raid = con.execute("SELECT date, instance FROM raids WHERE id=?", (rid,)).fetchone()
     debut = datetime.datetime.fromisoformat(raid["date"]).replace(hour=0, minute=0, second=0)
     fin = debut + datetime.timedelta(days=1, hours=12)
-    candidats = [r[0] for r in con.execute("SELECT nom FROM raid_boss WHERE raid=?", (rid,))]
-    candidats += [n for i, n in BOSS.values() if i == raid["instance"] and n not in candidats]
-    appris = {r["objet"]: r["boss"] for r in con.execute("SELECT objet, boss FROM loot_boss WHERE instance=? OR ?=?",
-                                                          (raid["instance"], raid["instance"], INSTANCE_INCONNUE))}
+    candidats, connus = boss_du_raid(con, rid), boss_des_objets(con, rid)
     deja = {r["rclc"] for r in con.execute("SELECT rclc FROM loots WHERE raid=? AND rclc IS NOT NULL", (rid,))}
     saisis = {(r["objet"], normaliser(r["receveur"])) for r in con.execute("SELECT objet, receveur FROM loots WHERE raid=?", (rid,))}
     a_ajouter, doublons, hors_raid, invalides = [], 0, 0, 0
@@ -1837,7 +1876,7 @@ def importer_rclc(con, rid, texte, auteur):
         else:
             deja.add(e["id"])
             saisis.add((e["objet"], normaliser(e["receveur"])))
-            a_ajouter.append((rid, e["objet"], appris.get(e["objet"]) or boss_rclc(e["boss"], candidats), e["receveur"], e["reponse"], e["note"] or None,
+            a_ajouter.append((rid, e["objet"], connus.get(e["objet"]) or boss_rclc(e["boss"], candidats), e["receveur"], e["reponse"], e["note"] or None,
                               auteur, maintenant(), e["id"]))
     con.commit()  # lire_objet() ouvre sa propre connexion
     qualites = {id_: lire_objet(id_)["qualite"] for id_ in dict.fromkeys(l[1] for l in a_ajouter)}
@@ -1922,6 +1961,65 @@ def raids_perso(con, nom, avec_loots):
                           "reponse": REPONSES.get(l["reponse"], ""), "objet": objet_affiche(
                               {"id": l["objet"], "nom": l["nom"], "qualite": l["qualite"], "icone": l["icone"]}, icones)})
     return {"nombre": len(ids), "derniers": [resume_raid(con, i) for i in ids[:5]], "loots": loots}
+
+
+# Page Loots (v1.28.0). Un désenchantement n'est pas un loot reçu : ignoré partout. Un objet mis en banque reste
+# dans le tableau, mais n'est pas compté pour la personne qui le garde pour la guilde.
+RAIDS_20 = {"Hyjal Summit", "Zul'Gurub", "Ruines d'Ahn'Qiraj"}
+MIN_RAIDS_20 = 2  # raids à 20 joueurs pour entrer dans les statistiques
+HORS_LOOTS, HORS_STATS = {"desenchant"}, {"desenchant", "banque"}
+
+
+def loots_guilde(con):
+    """Tous les loots attribués (hors désenchantement), du plus récent au plus ancien."""
+    icones, exclus = icones_presentes(), inactifs(con)
+    persos = {normaliser(p["nom"]): p for p in con.execute("SELECT nom, classe FROM personnages")}
+    res = []
+    for l in con.execute("""SELECT l.*, o.nom, o.qualite, o.icone, r.instance, r.date AS date_raid FROM loots l
+                            JOIN raids r ON r.id = l.raid LEFT JOIN objets o ON o.id = l.objet
+                            ORDER BY r.date DESC, r.id DESC, l.id DESC"""):
+        if l["reponse"] in HORS_LOOTS:
+            continue
+        p = persos.get(normaliser(l["receveur"]))
+        res.append({"raid": l["raid"], "instance": l["instance"], "date": l["date_raid"], "boss": l["boss"] or TRASH,
+                    "receveur": p["nom"] if p else l["receveur"], "classe": p["classe"] if p else "",
+                    "fiche": bool(p) and p["nom"] not in exclus, "cle_reponse": l["reponse"],
+                    "reponse": REPONSES.get(l["reponse"], ""), "objet": objet_affiche(
+                        {"id": l["objet"], "nom": l["nom"], "qualite": l["qualite"], "icone": l["icone"]}, icones)})
+    return res
+
+
+def stats_loots(con):
+    """Loots par perso ayant fait au moins MIN_RAIDS_20 raids à 20 (hors exclus) : raids, loots de tous les raids,
+    dernier loot (date du raid) et raids faits depuis (tous ses raids s'il n'a jamais rien reçu)."""
+    persos = {normaliser(p["nom"]): p for p in con.execute("SELECT nom, classe FROM personnages")}
+    exclus = {normaliser(n) for n in inactifs(con)}
+    lignes = {}
+    for p in con.execute("""SELECT p.nom, p.classe, r.id, r.date, r.instance FROM raid_participants p
+                            JOIN raids r ON r.id = p.raid ORDER BY r.date, r.id"""):
+        cle = normaliser(p["nom"])
+        if cle in exclus:
+            continue
+        info = persos.get(cle)
+        l = lignes.setdefault(cle, {"nom": info["nom"] if info else p["nom"], "fiche": bool(info), "raids": [], "raids20": 0,
+                                    "classe": (info["classe"] if info else "") or p["classe"] or "", "loots": 0, "dernier": None})
+        l["raids"].append((p["date"], p["id"]))
+        l["raids20"] += p["instance"] in RAIDS_20
+    for l in con.execute("""SELECT l.receveur, l.reponse, r.id, r.date FROM loots l JOIN raids r ON r.id = l.raid
+                            ORDER BY r.date, r.id"""):
+        ligne = lignes.get(normaliser(l["receveur"]))
+        if ligne and l["reponse"] not in HORS_STATS:
+            ligne["loots"] += 1
+            ligne["dernier"] = (l["date"], l["id"])
+    res = []
+    for l in lignes.values():
+        if l["raids20"] < MIN_RAIDS_20:
+            continue
+        dernier = l["dernier"]
+        res.append({**l, "raids": len(l["raids"]), "dernier": dernier[0] if dernier else None,
+                    "depuis": sum(1 for x in l["raids"] if dernier is None or x > dernier),
+                    "ratio": l["loots"] / len(l["raids"])})
+    return sorted(res, key=lambda l: (-l["loots"], l["raids"], normaliser(l["nom"])))
 
 
 def peut_editer_raids():
@@ -2014,6 +2112,11 @@ table.classement-record{min-width:0}table.classement-record .barre{min-width:60p
 .record .r-total{color:var(--pale);margin-top:.3rem}
 @media (max-width:640px){.records{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .record{padding:10px 11px}.record .r-valeur{font-size:1.2rem}.record .r-suite{padding-left:1.1rem;font-size:.78rem}}
+.record .r-suite small{color:var(--pale)}
+.filtres-loots{display:flex;gap:8px;flex-wrap:wrap}.bloc .filtres-loots select,.bloc .filtres-loots input{width:auto;flex:1 1 150px;max-width:260px}
+.records.trois{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media (max-width:640px){.records.trois{grid-template-columns:minmax(0,1fr)}.bloc .filtres-loots select,.bloc .filtres-loots input{max-width:none;flex-basis:100%}}
+.objet-ligne{display:flex;align-items:center;gap:8px}
 .records-perso{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 18px}
 .chiffres-donjons{display:flex;flex-wrap:wrap;gap:.6rem 1.6rem;margin:.2rem 0 .8rem}
 .chiffres-donjons .chiffre{display:flex;flex-direction:column}
@@ -2344,8 +2447,8 @@ ENTETE = """<header class="{{ 'accueil' if nav_actif == 'accueil' else 'compact'
 {% if maj %}<span class="tag live">Mis à jour {{ maj }}</span>{% endif %}</div></div></div>{% endif %}
 <nav class="barre-nav" aria-label="Navigation principale">
 {% if nav_actif != 'accueil' %}<a class="marque" href="./"><img src="logo.png?v={{ version }}" alt="">{{ guilde }}</a>{% endif %}
-<div class="onglets-nav">{% for cle, lien, nom in navigation %}{% if cle != 'metiers' or discord_actif %}
-<a href="{{ lien }}"{% if nav_actif == cle %} aria-current="page"{% endif %}>{{ nom }}{% if cle == 'metiers' and not session.discord %}""" + CADENAS + """{% endif %}</a>{% endif %}{% endfor %}</div>
+<div class="onglets-nav">{% for cle, lien, nom in navigation %}{% if cle not in onglets_connectes or discord_actif %}
+<a href="{{ lien }}"{% if nav_actif == cle %} aria-current="page"{% endif %}>{{ nom }}{% if cle in onglets_connectes and not session.discord %}""" + CADENAS + """{% endif %}</a>{% endif %}{% endfor %}</div>
 {% if session.discord %}<details class="compte{{ ' actif' if nav_actif == 'compte' }}"><summary aria-label="Menu du compte de {{ session.discord.nom }}">
 <span class="avatar" aria-hidden="true">{{ session.discord.nom[:1]|upper }}</span><span class="nom">{{ session.discord.nom }}</span>
 <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary>
@@ -3028,16 +3131,17 @@ function ongletAdmin(c){document.querySelectorAll("#onglets-admin [role=tab]").f
 def contexte():
     return {"discord_actif": bool(DISCORD_SECRET), "version": VERSION, "couleur": couleur, "embleme": embleme,
             "icone_perso": icone_perso,
-            "url_connexion": url_discord, "navigation": NAVIGATION, "est_admin": est_admin,
+            "url_connexion": url_discord, "navigation": NAVIGATION, "onglets_connectes": ONGLETS_CONNECTES, "est_admin": est_admin,
             "nav_actif": ONGLET_DE.get(request.endpoint, "compte"), "ariane": ARIANE.get(request.endpoint)}
 
 
 # Navigation (v1.22.0) : (clé, lien, libellé) ; onglet actif et fil d'Ariane déduits de l'endpoint de la requête.
-NAVIGATION = [("accueil", "./", "Accueil"), ("raids", "raids", "Raids"), ("membres", "membres", "Membres"),
+NAVIGATION = [("accueil", "./", "Accueil"), ("raids", "raids", "Raids"), ("loots", "loots", "Loots"), ("membres", "membres", "Membres"),
               ("progression", "progression", "Progression"), ("metiers", "metiers", "Métiers"),
               ("stats", "stats", "Statistiques")]
+ONGLETS_CONNECTES = {"loots", "metiers"}  # réservés aux membres connectés : cadenas, absents sans connexion Discord
 ONGLET_DE = {"index": "accueil", "route_membres": "membres", "route_perso": "membres", "route_progression": "progression",
-             "route_stats": "stats", "route_record": "stats", "route_metiers": "metiers", "route_raids": "raids", "route_raid": "raids"}
+             "route_stats": "stats", "route_record": "stats", "route_metiers": "metiers", "route_raids": "raids", "route_loots": "loots", "route_raid": "raids"}
 ARIANE = {"route_perso": [("membres", "Membres")], "route_raid": [("raids", "Raids")], "route_record": [("stats", "Statistiques")]}
 
 
@@ -3684,11 +3788,14 @@ RAID_PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <td><select name="reponse" aria-label="Réponse">{% for k, v in reponses.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></td>
 <td><input name="note" maxlength="100" aria-label="Note"></td></tr>{% endfor %}
 </tbody></table></div><div><button type="submit">Enregistrer les loots</button></div></form>
+{% if boss_a_corriger %}<form method="post"><input type="hidden" name="action" value="reattribuer_boss">
+<p class="aide">{{ boss_a_corriger }} loot{{ "s" if boss_a_corriger > 1 }} de RCLootCouncil ne {{ "sont" if boss_a_corriger > 1 else "est" }} pas sous le boss indiqué par les tables de loot.</p>
+<div><button type="submit">Corriger les boss</button></div></form>{% endif %}
 <details class="rclc"{% if rclc_ouvert %} open{% endif %}><summary>Importer depuis RCLootCouncil</summary>
 <form method="post"><input type="hidden" name="action" value="importer_rclc">
 <p class="aide">Dans le jeu : <code>/rc history</code> → filtrer sur le raid → Exporter au format <b>JSON</b>, puis coller ici.
-Seuls les loots <b>épiques</b> de cette instance, du jour du raid, sont repris ; RCLootCouncil note le dernier boss tué :
-corrige le boss d'un loot avec sa liste, l'objet sera rangé sous ce boss aux prochains imports ; un loot déjà présent n'est pas ajouté deux fois.</p>
+Seuls les loots <b>épiques</b> de cette instance, du jour du raid, sont repris. Le boss vient des
+tables de loot du raid ; pour un objet qui n'y est pas, c'est celui de RCLootCouncil (le dernier tué) : corrige-le avec sa liste, le choix sera retenu. Un loot déjà présent n'est pas ajouté deux fois.</p>
 <textarea name="rclc" rows="6" required placeholder='[{"player":"…","itemID":…,"boss":"…","response":"…"}]' aria-label="Export RCLootCouncil (JSON)"></textarea>
 <div><button type="submit">Importer les loots</button></div></form></details>{% endif %}
 {% elif discord_actif %}<p class="vide"><a href="{{ url_connexion() }}">Connecte-toi avec Discord</a> pour voir les loots.</p>{% endif %}
@@ -3718,6 +3825,83 @@ def page_raids(**kw):
     return render_template_string(RAIDS_PAGE, guilde=NOM_GUILDE, titre="Raids", raids=raids, date_courte=date_courte,
                                   editeur=peut_editer_raids(), wcl=wcl_actif(), instances=INSTANCES,
                                   connecte=bool(DISCORD_SECRET and session.get("discord")), **kw)
+
+
+LOOTS_PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Loots — {{ guilde }}</title>""" + STYLE + WOWHEAD_JS + """</head><body>""" + RECETTE + """
+{% macro perso(l) %}{% if l.fiche %}<a class="lien-perso" href="perso/{{ l.nom|urlencode }}#raids">{{ l.nom }}</a>{% else %}{{ l.nom }}{% endif %}{% endmacro %}
+{% macro carte(titre, lignes, valeur, detail) %}{% set p1 = lignes[0] %}
+<div class="carte record"><span class="rec-titre">{{ titre }}</span><b class="r-valeur num">{{ valeur(p1) }}</b>
+<span class="r-nom" style="color:{{ couleur(p1.classe) }}">{{ perso(p1) }}</span><small class="r-total">{{ detail(p1) }}</small>
+{% if lignes|length > 1 %}<ol class="r-suite" start="2">{% for l in lignes[1:] %}<li>{{ perso(l) }} <span class="num">{{ valeur(l) }}</span> <small>{{ detail(l) }}</small></li>{% endfor %}</ol>{% endif %}</div>
+{% endmacro %}
+<div class="page">
+""" + ENTETE + """
+<section class="sec" id="stats-loots">
+<h2>Statistiques <small>persos avec au moins {{ min_raids }} raids à 20</small></h2>
+{% if stats %}<div class="records trois">
+{% if plus %}{{ carte("A le plus looté", plus, nb_loots, nb_raids) }}{% endif %}
+{{ carte("A le moins looté", moins, nb_loots, nb_raids) }}
+{{ carte("N'a plus looté depuis le", attente, dernier_loot, depuis) }}</div>
+<div class="carte table-wrap"><table><thead><tr><th>Personnage</th><th>Loots</th><th>Raids</th><th>dont à 20</th><th>Loots par raid</th><th>Dernier loot</th><th>Raids depuis</th></tr></thead><tbody>
+{% for l in stats %}<tr><td class="nom" style="color:{{ couleur(l.classe) }}"><span class="dot" style="background:{{ couleur(l.classe) }}"></span>{{ perso(l) }}</td>
+<td><b class="num">{{ l.loots }}</b></td><td class="num">{{ l.raids }}</td><td class="num">{{ l.raids20 }}</td>
+<td class="num">{{ ("%.1f"|format(l.ratio))|replace(".", ",") }}</td><td class="num">{{ dernier_loot(l) }}</td><td class="num">{{ l.depuis }}</td></tr>
+{% endfor %}</tbody></table></div>
+{% else %}<p class="vide-etat">Personne n'a encore fait {{ min_raids }} raids à 20.</p>{% endif %}
+<small>Loots de tous les raids enregistrés, à 10 comme à 20. Les objets désenchantés ou mis en banque ne comptent pas.</small>
+</section>
+<section class="carte bloc" id="loots">
+<div class="bloc-tete"><h2>Loots attribués <small id="nombre">{{ loots|length }} loot{{ "s" if loots|length > 1 }}</small></h2></div>
+{% if loots %}<div class="filtres-loots" id="filtres" hidden>
+<input type="search" id="f-texte" placeholder="Objet, perso ou boss…" aria-label="Rechercher un objet, un perso ou un boss">
+<select id="f-instance" aria-label="Instance"><option value="">Toutes les instances</option>{% for i in loots|map(attribute="instance")|unique|sort %}<option>{{ i }}</option>{% endfor %}</select>
+<select id="f-reponse" aria-label="Réponse"><option value="">Toutes les réponses</option>{% for k in loots|map(attribute="cle_reponse")|unique if k in reponses %}<option value="{{ k }}">{{ reponses[k] }}</option>{% endfor %}</select></div>
+<div class="table-wrap"><table id="table-loots"><thead><tr><th>Date</th><th>Objet</th><th>Receveur</th><th>Réponse</th><th>Boss</th><th>Raid</th></tr></thead><tbody>
+{% for l in loots %}<tr data-q="{{ normaliser(l.objet.titre ~ ' ' ~ l.receveur ~ ' ' ~ l.boss) }}" data-instance="{{ l.instance }}" data-reponse="{{ l.cle_reponse }}">
+<td class="num">{{ date_courte(l.date) }}</td><td><span class="objet-ligne">{{ icone_recette(l.objet, True) }}{{ lien_recette(l.objet) }}</span></td>
+<td class="nom" style="color:{{ couleur(l.classe) }}">{{ perso({"nom": l.receveur, "fiche": l.fiche}) }}</td>
+<td>{{ l.reponse }}</td><td>{{ l.boss }}</td><td><a href="raids/{{ l.raid }}#loots">{{ l.instance }}</a></td></tr>
+{% endfor %}</tbody></table></div>
+<p class="vide" id="aucun" hidden>Aucun loot ne correspond.</p>
+{% else %}<div class="vide-etat">Aucun loot enregistré pour l'instant.</div>{% endif %}
+</section>
+""" + PIED + """</div>
+<script>
+(function(){
+ var bloc=document.getElementById("filtres");if(!bloc)return;
+ var texte=document.getElementById("f-texte"),inst=document.getElementById("f-instance"),rep=document.getElementById("f-reponse"),
+  lignes=document.querySelectorAll("#table-loots tbody tr");
+ function norm(t){return t.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().trim();}
+ function filtrer(){var q=norm(texte.value),n=0;
+  lignes.forEach(function(l){var ok=(!q||l.dataset.q.indexOf(q)>=0)&&(!inst.value||l.dataset.instance===inst.value)
+   &&(!rep.value||l.dataset.reponse===rep.value);l.hidden=!ok;if(ok)n++;});
+  document.getElementById("nombre").textContent=n+" loot"+(n>1?"s":"");
+  document.getElementById("aucun").hidden=n>0;}
+ [texte,inst,rep].forEach(function(e){e.addEventListener("input",filtrer);});bloc.hidden=false;filtrer();
+})();
+</script></body></html>"""
+
+
+@app.route("/loots")
+def route_loots():
+    """Loots attribués dans tous les raids et statistiques (membres connectés seulement, comme sur la page d'un raid)."""
+    if not DISCORD_SECRET:
+        abort(404)
+    if not session.get("discord"):
+        return redirect(url_discord())
+    with db() as con:
+        loots, stats = loots_guilde(con), stats_loots(con)
+    return render_template_string(
+        LOOTS_PAGE, guilde=NOM_GUILDE, titre="Loots", loots=loots, stats=stats, min_raids=MIN_RAIDS_20,
+        plus=[l for l in stats if l["loots"]][:5],
+        moins=sorted(stats, key=lambda l: (l["loots"], -l["raids"], normaliser(l["nom"])))[:5],
+        attente=sorted(stats, key=lambda l: (l["dernier"] or "", -l["depuis"], normaliser(l["nom"])))[:5],
+        nb_loots=lambda l: l["loots"], nb_raids=lambda l: f"en {l['raids']} raids",
+        dernier_loot=lambda l: date_courte(l["dernier"]) if l["dernier"] else "Jamais",
+        depuis=lambda l: f"{l['depuis']} raid{'s' if l['depuis'] > 1 else ''} depuis" if l["dernier"] else f"en {l['raids']} raids",
+        reponses=REPONSES, normaliser=normaliser, date_courte=date_courte, couleur=lambda c: couleur(c, "#e6eefb"))
 
 
 @app.route("/raids", methods=["GET", "POST"])
@@ -3809,11 +3993,15 @@ def modifier_raid(con, rid, action, form, auteur):
         if not loot or not boss:
             return "Loot ou boss inconnu.", "err"
         con.execute("UPDATE loots SET boss=? WHERE raid=? AND id=?", (boss, rid, form.get("loot")))
-        if boss == TRASH:  # un objet de trash peut tomber partout : rien à retenir, ancien apprentissage oublié
+        if boss == TRASH and loot["objet"] not in TABLES_LOOT:  # trash : rien à retenir, sauf pour contredire la table
             con.execute("DELETE FROM loot_boss WHERE objet=?", (loot["objet"],))
         else:  # retenu pour les prochains imports RCLootCouncil
             con.execute("INSERT OR REPLACE INTO loot_boss VALUES(?,?,?,?)", (loot["objet"], loot["instance"], boss, maintenant()))
         return f"Boss du loot : {boss}.", "ok"
+    if action == "reattribuer_boss":
+        n = reattribuer_boss(con, rid)
+        return (f"{n} loot{'s' if n > 1 else ''} rangé{'s' if n > 1 else ''} sous le bon boss." if n
+                else "Rien à corriger d'après les tables de loot."), "ok"
     if action == "supprimer_loot":
         con.execute("DELETE FROM loots WHERE raid=? AND id=?", (rid, form.get("loot", "")))
         return "Loot supprimé.", "ok"
@@ -3845,12 +4033,15 @@ def route_raid(rid):
         connecte = bool(DISCORD_SECRET and session.get("discord"))
         d = detail_raid(con, rid, connecte)
         noms_persos = [r[0] for r in con.execute("SELECT nom FROM personnages ORDER BY nom")]
+        connus = boss_des_objets(con, rid)
+        boss_a_corriger = sum(connus.get(l["objet"], l["boss"]) != l["boss"] for l in con.execute(
+            "SELECT objet, boss FROM loots WHERE raid=? AND rclc IS NOT NULL", (rid,)))
     editeur = peut_editer_raids()
     boss_instance = [n for e, (i, n) in BOSS.items() if i == d["raid"]["instance"]]
     return render_template_string(RAID_PAGE, guilde=NOM_GUILDE, titre=f"{d['raid']['instance']} — {date_courte(d['raid']['date'])}",
                                   date_courte=date_courte, editeur=editeur, connecte=connecte, message=message, classe=classe,
                                   reponses=REPONSES, instances=INSTANCES, noms_persos=noms_persos,
-                                  boss_instance=boss_instance, rclc_ouvert=rclc_ouvert, **d), 400 if classe == "err" else 200
+                                  boss_instance=boss_instance, boss_a_corriger=boss_a_corriger, rclc_ouvert=rclc_ouvert, **d), 400 if classe == "err" else 200
 
 
 @app.route("/export.json")
