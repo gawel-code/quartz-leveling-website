@@ -377,7 +377,8 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
 - Loots (v1.28.0, demandé par Gaël le 24/12) : `/loots` (`route_loots`, session Discord comme les loots d'un raid ; onglet dans
   `ONGLETS_CONNECTES` = cadenas / absent sans Discord). `loots_guilde(con)` = tableau (sans `HORS_LOOTS` = désenchant) ;
   `stats_loots(con)` : persos avec ≥ `MIN_RAIDS_20` = 2 raids dont l'instance ∈ `RAIDS_20` (raids à 20 : Hyjal, ZG, AQ20 ; à
-  compléter si un nouveau raid sort), hors exclus ; loots de **tous** les raids, sans `HORS_STATS` = désenchant + banque (la
+  compléter si un nouveau raid sort), hors exclus ; **raids à 20 seulement** pour les raids, loots et dates (v1.28.1, demandé
+  par Gaël ; le tableau garde tous les raids), sans `HORS_STATS` = désenchant + banque (la
   banque : choix de Claude, le receveur garde l'objet pour la guilde), `dernier` = date du raid, `depuis` = raids faits après.
   **Tables de loot** : `tables_loot.json` (copié par le Dockerfile ; `{instances: {instance: {boss: [ids]}}}`, « Trash »
   compris) → `TABLES_LOOT = {objet: (instance, boss)}`. Source : pages `tavernforever.com/en/loot/{hyjal-summit,barrow-deeps}/`
@@ -473,8 +474,9 @@ Home Assistant → rest_command → /collecter (toutes les 30 min depuis le 5/11
   `external_hostname` = `ha.gawel.be`). Modifiable via `ha_manage_app(options=…)` en renvoyant
   **toute** la liste `additional_hosts`, puis redémarrage (le connecteur coupe ~1 min, normal).
 
-## État au 24 décembre 2026 (v1.26.0 déployée ; v1.27.0 mergée, déploiement non confirmé ; v1.28.0 en attente)
-- ⏳ v1.28.0 : page Loots et boss des loots RCLC par tables de loot (voir *Serveur*, Loots), demandés par Gaël le 24/12. Tests
+## État au 24 décembre 2026 (v1.26.0 déployée ; v1.27.0 mergée, déploiement non confirmé ; v1.28.0 mergée, déploiement non confirmé ; v1.28.1 en attente)
+- ⏳ v1.28.1 : statistiques de `/loots` sans les raids à 10 (demandé par Gaël le 24/12).
+- ✅ v1.28.0 (mergée le 24/12, PR #68 ; déploiement non confirmé) : page Loots et boss des loots RCLC par tables de loot (voir *Serveur*, Loots), demandés par Gaël le 24/12. Tests
   `test_page_loots_et_statistiques`, `test_tables_de_loot_et_reattribution` ; rendu vérifié à 1280 et 390 px (données d'exemple).
   Au déploiement : `/loots`, puis « Corriger les boss » sur chaque raid déjà importé (`/raids/3`…).
 - ✅ v1.27.0 (mergée, PR #67 ; déploiement non confirmé) : classement complet de chaque record (voir *Serveur*, Records), demandé par Gaël le 21/12 après avoir vu les
